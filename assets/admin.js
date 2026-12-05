@@ -547,6 +547,7 @@
   function layout() {
     $('main').innerHTML = `
       <section class="sec" id="sec-week"><h2>今週</h2><p class="sub">読み込み中…</p></section>
+      <section class="sec" id="sec-print"><h2>印刷</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-weeks"><h2>成長の推移</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-units"><h2>単元ごとのでき</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-settings"><h2>問題の出し方</h2><p class="sub">読み込み中…</p></section>`;
@@ -557,6 +558,7 @@
     document.title = '管理';
     $('back').href = K.linkTo('./');
     layout();
+    if (window.Prints) window.Prints.start($('sec-print'));
     const [wk, ad] = await Promise.allSettled([K.get('load_week', {}), K.get('get_admin')]);
     S.week = wk.status === 'fulfilled' ? wk.value : { ok: false, error: wk.reason && wk.reason.message };
     const adm = ad.status === 'fulfilled' ? ad.value : { ok: false, error: ad.reason && ad.reason.message };

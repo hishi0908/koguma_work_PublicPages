@@ -45,10 +45,10 @@
     return 'https://script.google.com/macros/s/' + conn.api + '/exec';
   }
 
-  async function call(method, action, params) {
+  async function call(method, action, params, ms) {
     if (!conn) throw new Error('接続先がわかりません');
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 45000);
+    const timer = setTimeout(() => ctrl.abort(), ms || 45000);
     try {
       let res;
       if (method === 'GET') {
@@ -83,6 +83,8 @@
       unknown_action: '更新が必要です',
       week_folder_not_found: 'この週の問題集がまだありません',
       spreadsheet_not_found: 'この週の記録が見つかりません',
+      print_not_found: 'PDF が見つかりませんでした',
+      invalid_print: 'PDF が見つかりませんでした',
     };
     return map[code] || String(code || '不明なエラー');
   }
@@ -127,7 +129,7 @@
 
   global.App = {
     conn: conn,
-    get: (action, params) => call('GET', action, params),
+    get: (action, params, ms) => call('GET', action, params, ms),
     post: (action, params) => call('POST', action, params),
     errorText, escapeHtml, linkTo, toast, weekStartOf, iso, mmdd,
   };

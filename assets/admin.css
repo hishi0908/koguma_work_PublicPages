@@ -109,3 +109,47 @@ details.more .meters { margin-top: 10px; }
 .g-tip-r { display: flex; align-items: baseline; gap: 6px; line-height: 1.45; }
 .g-tip-r b { font-size: 15px; color: var(--text-1); font-variant-numeric: tabular-nums; min-width: 38px; }
 .g-tip-f { margin-top: 3px; font-size: 10px; font-variant-numeric: tabular-nums; }
+
+.pr-weeks { display: flex; gap: 6px; overflow-x: auto; margin: 0 -2px 10px; padding: 0 2px 2px; }
+.pr-wk {
+  appearance: none; flex: none; border: 1px solid var(--line); background: #fff; color: var(--text-2);
+  font-size: 12px; padding: 6px 10px; border-radius: 999px; white-space: nowrap; cursor: pointer;
+}
+.pr-wk small { font-size: 10px; margin-left: 4px; }
+.pr-wk.on { background: #eef2ff; border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.pr-days { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.pr-day {
+  appearance: none; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 2px 6px;
+  display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: pointer; color: var(--text-1); min-height: 64px;
+}
+.pr-day b { font-size: 17px; line-height: 1.2; }
+.pr-day span { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pr-day small { font-size: 10px; color: var(--faint); min-height: 14px; }
+.pr-day.today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pr-day.today small { color: var(--accent); font-weight: 700; }
+.pr-day:active, .pr-wk:active { background: #f3f4f6; }
+.pr-all { display: block; width: 100%; margin-top: 10px; text-align: center; color: var(--text-1); }
+.pr-all small { display: block; font-size: 11px; color: var(--faint); margin-top: 2px; }
+
+html.pv-open, html.pv-open body { overflow: hidden; }
+.pv { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: #e9ebef; }
+.pv-bar {
+  flex: none; display: flex; align-items: center; gap: 6px; min-height: 46px;
+  padding: env(safe-area-inset-top) 8px 0; background: #fff; border-bottom: 1px solid var(--line);
+}
+.pv-close { appearance: none; border: 0; background: none; color: var(--accent); font-size: 14px; padding: 8px 4px; cursor: pointer; white-space: nowrap; }
+.pv-title { flex: 1; min-width: 0; text-align: center; font-size: 14px; font-weight: 700; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-title small { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--text-2); }
+.pv-bar .pv-print { margin: 0; padding: 7px 16px; font-size: 14px; }
+.pv-prog { flex: none; height: 3px; }
+.pv-prog i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.pv-prog.done { visibility: hidden; }
+.pv-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 8px calc(24px + env(safe-area-inset-bottom)); }
+.pv-msg { padding: 48px 16px; text-align: center; font-size: 13px; line-height: 1.9; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pv-msg.err { color: var(--ng); }
+.pv-msg .ghost { margin-top: 10px; }
+.pv-hint { margin: 0 4px 10px; text-align: center; font-size: 11px; line-height: 1.6; color: var(--text-2); }
+.pv-page { position: relative; max-width: 1100px; margin: 0 auto 10px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.pv-page img { display: block; width: 100%; height: 100%; }
+.pv-no { position: absolute; right: 6px; bottom: 4px; padding: 0 4px; border-radius: 4px; background: rgba(255,255,255,.85); font-size: 10px; color: var(--faint); }
+.pv-err { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--ng); }
