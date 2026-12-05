@@ -1,0 +1,586 @@
+(function () {
+  'use strict';
+  const K = window.App;
+  const $ = id => document.getElementById(id);
+  const esc = K.escapeHtml;
+  const SCORE = { '○': 1, '△': 0.5, '×': 0 };
+
+  const S = { week: null, admin: null, pending: null, form: null };
+
+  function pct(x) { return x == null ? '—' : Math.round(x * 100) + '%'; }
+
+  function meterRow(nameHtml, ratio, valText, opt) {
+    opt = opt || {};
+    const has = ratio != null && !isNaN(ratio);
+    const w = has ? Math.max(0, Math.min(1, ratio)) * 100 : 0;
+    return `<div class="m-name">${nameHtml}</div>
+      <div class="m-track ${has ? '' : 'empty'}" role="img" aria-label="${esc(opt.aria || valText)}">
+        <div class="m-fill ${w === 0 ? 'zero' : ''}" style="width:${w.toFixed(1)}%"></div></div>
+      <div class="m-val ${has ? '' : 'dim'}">${esc(valText)}</div>`;
+  }
+
+  function weekStats(items) {
+    const rec = items.filter(i => SCORE[i.result] !== undefined);
+    return {
+      total: items.length, done: rec.length,
+      o: rec.filter(i => i.result === '○').length,
+      tri: rec.filter(i => i.result === '△').length,
+      x: rec.filter(i => i.result === '×').length,
+      rate: rec.length ? rec.reduce((s, i) => s + SCORE[i.result], 0) / rec.length : null,
+    };
+  }
+
+  function renderThisWeek() {
+    const el = $('sec-week');
+    const w = S.week;
+    if (!w || !w.ok || !Array.isArray(w.items)) {
+      el.innerHTML = `<h2>今週</h2><p class="sub">今週の記録を読み込めませんでした（${esc(K.errorText(w && w.error))}）</p>`;
+      return;
+    }
+    if (!w.items.length) {
+      el.innerHTML = '<h2>今週</h2><p class="sub">今週の問題がまだありません</p>';
+      return;
+    }
+    const st = weekStats(w.items);
+    const today = K.iso(new Date());
+    const days = [];
+    for (const it of w.items) {
+      let d = days.find(x => x.date === it.date);
+      if (!d) { d = { date: it.date, weekday: it.weekday, items: [] }; days.push(d); }
+      d.items.push(it);
+    }
+    const target = S.admin && S.admin.targets && S.admin.targets.find(t => t.week === (days[0] && days[0].date));
+    let rows = '';
+    for (const d of days) {
+      const s = weekStats(d.items);
+      const name = `${d.weekday} ${K.mmdd(d.date)}${d.date === today ? '<span class="today-mark">今日</span>' : ''}
+        <small>${s.done ? `○${s.o} △${s.tri} ×${s.x}・正答率 ${pct(s.rate)}` : '未入力'}</small>`;
+      rows += meterRow(name, s.done / s.total, `${s.done}/${s.total}`, { aria: `${K.mmdd(d.date)} ${s.done}/${s.total}問 記録済み` });
+    }
+    el.innerHTML = `
+      <h2>今週（${K.mmdd(days[0].date)}〜${K.mmdd(days[days.length - 1].date)}）</h2>
+      <p class="sub">今の記録です。棒は、その日の問題のうち ○△× を入れた割合。</p>
+      <div class="kpis">
+        <div class="kpi"><div class="k">記録した問題</div><div class="v">${st.done}<small> / ${st.total}</small></div></div>
+        <div class="kpi"><div class="k">正答率</div><div class="v">${pct(st.rate)}</div></div>
+        <div class="kpi"><div class="k">目標難易度</div><div class="v">${target && target.target != null ? Number(target.target).toFixed(2) : '—'}</div></div>
+      </div>
+      <div class="meters">${rows}</div>`;
+  }
+
+  function mergedWeeks() {
+    let weeks = (S.admin.weeks || []).slice();
+    if (S.week && S.week.ok && Array.isArray(S.week.items) && S.week.items.length) {
+      const wk = S.week.items[0].date;
+      const st = weekStats(S.week.items);
+      const old = weeks.find(w => w.week === wk);
+      const live = {
+        week: wk, planned: st.total, recorded: st.done, o: st.o, tri: st.tri, x: st.x, rate: st.rate,
+        avg_difficulty: old ? old.avg_difficulty : null, live: true,
+      };
+      weeks = weeks.filter(w => w.week !== wk).concat([live]);
+    }
+    return weeks.sort((x, y) => (x.week < y.week ? -1 : 1));
+  }
+
+  const DAY = 86400000;
+  const GC = { left: 34, right: 40, top: 16, plot: 112, axis: 22 };
+  const G = { weeks: [], xs: [], step: 0, gaps: [], charts: [], sel: -1, docBound: false };
+
+  function weekEnd(isoDate) {
+    const d = new Date(isoDate + 'T00:00:00');
+    d.setDate(d.getDate() + 6);
+    return K.iso(d);
+  }
+
+  function gy(c, v) {
+    const y0 = GC.top, y1 = GC.top + GC.plot;
+    const t = (Math.max(c.min, Math.min(c.max, v)) - c.min) / (c.max - c.min);
+    return y1 - t * (y1 - y0);
+  }
+
+  function chartSvg(c, w, withAxis) {
+    const x0 = GC.left, x1 = w - GC.right, y0 = GC.top, y1 = GC.top + GC.plot;
+    const h = y1 + (withAxis ? GC.axis : 6);
+    const xs = G.xs;
+    const vals = G.weeks.map(wk => (wk[c.key] == null ? null : Number(wk[c.key])));
+    const idx = vals.map((v, i) => (v == null ? -1 : i)).filter(i => i >= 0);
+    const f = idx[0], l = idx[idx.length - 1];
+    const aria = idx.length
+      ? `${c.name}の推移: ${K.mmdd(G.weeks[f].week)}の週 ${c.fmt(vals[f])} から ${K.mmdd(G.weeks[l].week)}の週 ${c.fmt(vals[l])}`
+      : `${c.name}: 記録なし`;
+    let s = `<svg class="g-svg" data-key="${c.key}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(aria)}">`;
+    for (const i of G.gaps) {
+      const a = xs[i - 1] + 9, b = xs[i] - 9;
+      if (b <= a) continue;
+      s += `<rect class="g-gap" x="${a.toFixed(1)}" y="${y0}" width="${(b - a).toFixed(1)}" height="${y1 - y0}" rx="3"/>`;
+      if (!withAxis && b - a >= 34) s += `<text class="g-gaplabel" x="${((a + b) / 2).toFixed(1)}" y="${y0 + 12}" text-anchor="middle">お休み</text>`;
+    }
+    for (const v of c.ticks) {
+      const yy = gy(c, v).toFixed(1);
+      s += `<line class="g-grid" x1="${x0}" x2="${x1}" y1="${yy}" y2="${yy}"/>`;
+      s += `<text class="g-tick" x="${x0 - 6}" y="${(Number(yy) + 3.5).toFixed(1)}" text-anchor="end">${c.tick(v)}</text>`;
+    }
+    let d = '', pen = false;
+    vals.forEach((v, i) => {
+      if (G.gaps.includes(i)) pen = false;
+      if (v == null) { pen = false; return; }
+      d += `${pen ? 'L' : 'M'}${xs[i].toFixed(1)} ${gy(c, v).toFixed(1)}`;
+      pen = true;
+    });
+    if (d) s += `<path class="g-line" d="${d}"/>`;
+    const showAll = G.step >= 14;
+    for (const i of idx) {
+      if (!showAll && i !== f && i !== l) continue;
+      const part = c.key === 'rate' && G.weeks[i].live && G.weeks[i].recorded < G.weeks[i].planned;
+      s += `<circle class="g-dot${part ? ' part' : ''}" cx="${xs[i].toFixed(1)}" cy="${gy(c, vals[i]).toFixed(1)}" r="4"/>`;
+    }
+    if (idx.length) {
+      s += `<text class="g-end" x="${(xs[l] + 8).toFixed(1)}" y="${(gy(c, vals[l]) + 4).toFixed(1)}">${c.fmt(vals[l])}</text>`;
+      if (f !== l) s += `<text class="g-start" x="${(xs[f] + 2).toFixed(1)}" y="${(gy(c, vals[f]) - 9).toFixed(1)}">${c.fmt(vals[f])}</text>`;
+    }
+    s += `<line class="g-xh" x1="0" x2="0" y1="${y0 - 6}" y2="${y1}" visibility="hidden"/>`;
+    s += `<circle class="g-hl" r="5" cx="0" cy="0" visibility="hidden"/>`;
+    if (withAxis) {
+      let lastX = -99, lastM = '';
+      G.weeks.forEach((wk, i) => {
+        const m = String(Number(wk.week.slice(5, 7)));
+        if (m === lastM || xs[i] - lastX < 30) return;
+        s += `<text class="g-tick" x="${xs[i].toFixed(1)}" y="${y1 + 16}" text-anchor="middle">${m}月</text>`;
+        lastX = xs[i];
+        lastM = m;
+      });
+    }
+    return s + '</svg>';
+  }
+
+  function growthLayout(w) {
+    const x0 = GC.left, x1 = w - GC.right;
+    let slot = 0;
+    const slots = [], gaps = [];
+    G.weeks.forEach((wk, i) => {
+      if (i > 0) {
+        const days = (Date.parse(wk.week) - Date.parse(G.weeks[i - 1].week)) / DAY;
+        if (days > 7.5) { gaps.push(i); slot += 1; }
+        slot += 1;
+      }
+      slots.push(slot);
+    });
+    G.step = slot > 0 ? (x1 - x0) / slot : x1 - x0;
+    G.xs = slots.map(v => (slot > 0 ? x0 + v * G.step : (x0 + x1) / 2));
+    G.gaps = gaps;
+  }
+
+  function renderGrowthCharts() {
+    const root = $('growth');
+    if (!root) return;
+    const w = Math.max(240, Math.floor(root.clientWidth));
+    growthLayout(w);
+    G.charts = [
+      { key: 'avg_difficulty', name: '難しさ', desc: 'その週に出した問題の平均', min: 0.2, max: 1.0,
+        ticks: [0.2, 0.4, 0.6, 0.8, 1.0], tick: v => v.toFixed(1), fmt: v => v.toFixed(2) },
+      { key: 'rate', name: '正答率', desc: '○=1・△=0.5・×=0 の平均', min: 0, max: 1,
+        ticks: [0, 0.25, 0.5, 0.75, 1], tick: v => Math.round(v * 100) + '%', fmt: v => Math.round(v * 100) + '%' },
+    ];
+    root.innerHTML = G.charts.map((c, k) => `
+      <div class="g-head"><span class="g-name">${c.name}</span><span class="g-desc">${c.desc}</span></div>
+      ${chartSvg(c, w, k === G.charts.length - 1)}`).join('') + '<div class="g-tip" id="g-tip" hidden></div>';
+    if (G.sel >= G.weeks.length) G.sel = -1;
+    if (G.sel >= 0) growthSelect(G.sel, true);
+  }
+
+  function growthSelect(i, show) {
+    const root = $('growth');
+    if (!root) return;
+    const tip = $('g-tip');
+    const svgs = [...root.querySelectorAll('svg.g-svg')];
+    if (!show || i < 0 || i >= G.weeks.length) {
+      svgs.forEach(sv => {
+        sv.querySelector('.g-xh').setAttribute('visibility', 'hidden');
+        sv.querySelector('.g-hl').setAttribute('visibility', 'hidden');
+      });
+      if (tip) tip.hidden = true;
+      return;
+    }
+    G.sel = i;
+    const wk = G.weeks[i];
+    const x = G.xs[i];
+    svgs.forEach(sv => {
+      const c = G.charts.find(cc => cc.key === sv.dataset.key);
+      const xh = sv.querySelector('.g-xh');
+      xh.setAttribute('x1', x.toFixed(1));
+      xh.setAttribute('x2', x.toFixed(1));
+      xh.setAttribute('visibility', 'visible');
+      const hl = sv.querySelector('.g-hl');
+      const v = wk[c.key];
+      if (v == null) { hl.setAttribute('visibility', 'hidden'); return; }
+      hl.setAttribute('cx', x.toFixed(1));
+      hl.setAttribute('cy', gy(c, Number(v)).toFixed(1));
+      hl.setAttribute('visibility', 'visible');
+    });
+    tip.textContent = '';
+    const head = document.createElement('div');
+    head.className = 'g-tip-h';
+    head.textContent = `${K.mmdd(wk.week)}〜${K.mmdd(weekEnd(wk.week))}${wk.live ? '（今週）' : ''}`;
+    tip.appendChild(head);
+    for (const c of G.charts) {
+      const row = document.createElement('div');
+      row.className = 'g-tip-r';
+      const b = document.createElement('b');
+      b.textContent = wk[c.key] == null ? '—' : c.fmt(Number(wk[c.key]));
+      const span = document.createElement('span');
+      span.textContent = c.name;
+      row.append(b, span);
+      tip.appendChild(row);
+    }
+    const foot = document.createElement('div');
+    foot.className = 'g-tip-f';
+    foot.textContent = (wk.recorded ? `○${wk.o} △${wk.tri} ×${wk.x}・` : '') + `記録 ${wk.recorded}/${wk.planned}問`;
+    tip.appendChild(foot);
+    tip.hidden = false;
+    const rw = root.clientWidth, tw = tip.offsetWidth;
+    let left = x + 12;
+    if (left + tw > rw) left = x - 12 - tw;
+    tip.style.left = Math.max(0, left) + 'px';
+    tip.style.top = (svgs[0] ? svgs[0].getBoundingClientRect().top - root.getBoundingClientRect().top : 0) + 'px';
+  }
+
+  function bindGrowth() {
+    const root = $('growth');
+    if (!root) return;
+    const pick = ev => {
+      const sv = root.querySelector('svg.g-svg');
+      if (!sv || !G.xs.length) return -1;
+      const px = ev.clientX - sv.getBoundingClientRect().left;
+      let best = 0, bd = Infinity;
+      G.xs.forEach((x, i) => { const dd = Math.abs(x - px); if (dd < bd) { bd = dd; best = i; } });
+      return best;
+    };
+    root.addEventListener('pointerdown', ev => growthSelect(pick(ev), true));
+    root.addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse' || ev.buttons) growthSelect(pick(ev), true); });
+    root.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') growthSelect(-1, false); });
+    root.addEventListener('focus', () => growthSelect(G.sel >= 0 ? G.sel : G.weeks.length - 1, true));
+    root.addEventListener('blur', () => growthSelect(-1, false));
+    root.addEventListener('keydown', ev => {
+      if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+      ev.preventDefault();
+      const cur = G.sel >= 0 ? G.sel : G.weeks.length - 1;
+      growthSelect(Math.max(0, Math.min(G.weeks.length - 1, cur + (ev.key === 'ArrowRight' ? 1 : -1))), true);
+    });
+    if (!G.docBound) {
+      G.docBound = true;
+      document.addEventListener('pointerdown', ev => {
+        const r = $('growth');
+        if (r && !r.contains(ev.target)) growthSelect(-1, false);
+      });
+      let t = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(t);
+        t = setTimeout(renderGrowthCharts, 150);
+      });
+    }
+  }
+
+  function renderWeeks() {
+    const el = $('sec-weeks');
+    const hint = S.admin.difficulty_scale;
+    G.weeks = mergedWeeks();
+    G.sel = -1;
+    const weeks = G.weeks.slice().reverse();
+    const row = w => meterRow(
+      `${K.mmdd(w.week)}〜${w.live ? '<span class="today-mark">今週</span>' : ''}
+       <small>${w.recorded}/${w.planned}問・難しさ${w.avg_difficulty != null ? Number(w.avg_difficulty).toFixed(2) : '—'}</small>`,
+      w.rate, w.recorded ? pct(w.rate) : '—', { aria: `${K.mmdd(w.week)}の週 正答率 ${pct(w.rate)}` });
+    if (!weeks.length) {
+      el.innerHTML = '<h2>成長の推移</h2><p class="sub">まだ記録がありません</p>';
+      return;
+    }
+    const hasPart = G.weeks.some(w => w.live && w.recorded < w.planned && w.rate != null);
+    const hasGap = G.weeks.some((w, i) => i > 0 && (Date.parse(w.week) - Date.parse(G.weeks[i - 1].week)) / DAY > 7.5);
+    const notes = [];
+    if (hasPart) notes.push('白抜きの点は今週（記録の途中）です。');
+    if (hasGap) notes.push('灰色の帯は、問題を出していない期間です。');
+    if (hint) notes.push(`難しさの目盛り: ${esc(hint)}。`);
+    el.innerHTML = `
+      <h2>成長の推移</h2>
+      <p class="sub">週ごとの変化です。難しさ（上）が上がっていても正答率（下）が大きく下がっていなければ、力がついています。点をさわると、その週の数字が出ます。</p>
+      <div class="growth" id="growth" tabindex="0" aria-label="成長の推移のグラフ。左右の矢印キーで週を選べます"></div>
+      ${notes.length ? `<p class="note">${notes.join('<br>')}</p>` : ''}
+      <details class="more"><summary>数字で見る（${weeks.length}週・新しい週が上）</summary><div class="meters">${weeks.map(row).join('')}</div></details>`;
+    renderGrowthCharts();
+    bindGrowth();
+  }
+
+  function renderUnits() {
+    const el = $('sec-units');
+    const a = S.admin;
+    const weakThis = new Set((a.weak.this_week || []).map(w => w.unit));
+    const weakNext = a.weak.next_week || [];
+    const weakNextSet = new Set(weakNext.map(w => w.unit));
+    const units = a.units || [];
+    const recent = units.filter(u => u.n_recent > 0);
+    const old = units.filter(u => !u.n_recent);
+    const tag = u => (weakThis.has(u.unit) || weakNextSet.has(u.unit)) ? '<span class="tag-weak">⚠ 苦手</span>' : '';
+    const row = u => meterRow(
+      `${esc(u.unit)}${tag(u)}<small>${u.age}・直近 ${u.n_recent}問</small>`,
+      u.rate_recent, pct(u.rate_recent), { aria: `${u.unit} 正答率 ${pct(u.rate_recent)}` });
+    const rowOld = u => meterRow(
+      `${esc(u.unit)}<small>${u.age}・前回 ${K.mmdd(u.last_date)}・全部で ${u.n_all}問</small>`,
+      u.rate_all, pct(u.rate_all), { aria: `${u.unit} これまでの正答率 ${pct(u.rate_all)}` });
+    const weakText = weakNext.length
+      ? weakNext.map(w => `${esc(w.unit)}（${w.rate_pct}%・${w.n}問）`).join('、')
+      : 'なし';
+    el.innerHTML = `
+      <h2>単元ごとのでき（直近4週間）</h2>
+      <p class="sub">正答率の低い順。<span class="tag-weak">⚠ 苦手</span> は、多めに出している（または次の週に多めに出す）単元です。</p>
+      <div class="weak-line">次の週に多めに出す予定の苦手な単元: ${weakText}</div>
+      <div class="meters">${recent.map(row).join('') || '<div class="m-name">直近4週間の記録がありません</div><div></div><div></div>'}</div>
+      ${old.length ? `<details class="more"><summary>最近やっていない単元（${old.length}）</summary><div class="meters">${old.map(rowOld).join('')}</div></details>` : ''}`;
+  }
+
+  const NUM_FIELDS = {
+    target_difficulty:   { min: 0.2, max: 1.0, step: 0.01, digits: 2 },
+    weekly_increase:     { min: 0, max: 0.05, step: 0.005, digits: 3 },
+    easy_per_day:        { min: 0, max: 5, step: 1, digits: 0 },
+    weak_units_count:    { min: 0, max: 5, step: 1, digits: 0 },
+    weak_extra_per_week: { min: 0, max: 7, step: 1, digits: 0 },
+    review_min_gap_days: { min: 1, max: 28, step: 1, digits: 0 },
+    'mix.weekday.new':   { min: 0, max: 30, step: 1, digits: 0 },
+    'mix.weekday.review':{ min: 0, max: 30, step: 1, digits: 0 },
+    'mix.weekend.new':   { min: 0, max: 30, step: 1, digits: 0 },
+    'mix.weekend.review':{ min: 0, max: 30, step: 1, digits: 0 },
+  };
+
+  function baseValues() {
+    const s = S.admin.settings;
+    const next = (S.admin.targets || [])[1];
+    return {
+      target_difficulty: next ? Number(next.target) : Number(s.difficulty.base),
+      weekly_increase: Number(s.weekly_increase || 0),
+      daily_mix: JSON.parse(JSON.stringify(s.daily_mix)),
+      easy_per_day: s.easy_per_day,
+      required_genres: (s.required_genres || []).slice(),
+      weak_units_count: s.weak_units_count,
+      weak_extra_per_week: s.weak_extra_per_week,
+      review_min_gap_days: s.review_min_gap_days,
+    };
+  }
+
+  function same(key, x, y) {
+    if (key === 'required_genres') return x.length === y.length && [...x].sort().join('|') === [...y].sort().join('|');
+    if (key === 'daily_mix') return ['weekday', 'weekend'].every(d => x[d].new === y[d].new && x[d].review === y[d].review);
+    return Math.abs(Number(x) - Number(y)) < 1e-9;
+  }
+
+  function diffChanges(form) {
+    const base = baseValues();
+    const ch = {};
+    for (const k of Object.keys(base)) if (!same(k, form[k], base[k])) ch[k] = form[k];
+    return ch;
+  }
+
+  function getVal(form, key) {
+    if (key.startsWith('mix.')) { const [, d, t] = key.split('.'); return form.daily_mix[d][t]; }
+    return form[key];
+  }
+  function setVal(form, key, v) {
+    if (key.startsWith('mix.')) { const [, d, t] = key.split('.'); form.daily_mix[d][t] = v; return; }
+    form[key] = v;
+  }
+
+  function stepper(key) {
+    const f = NUM_FIELDS[key];
+    const v = getVal(S.form, key);
+    return `<span class="stepper">
+      <button type="button" data-k="${key}" data-d="-1" aria-label="減らす">−</button>
+      <input type="number" inputmode="decimal" data-k="${key}" value="${Number(v).toFixed(f.digits)}"
+             min="${f.min}" max="${f.max}" step="${f.step}">
+      <button type="button" data-k="${key}" data-d="1" aria-label="増やす">＋</button></span>`;
+  }
+
+  function fieldHtml(key, label, help, body) {
+    return `<div class="field" data-field="${key}"><div class="f-head"><span class="f-label">${label}</span></div>
+      ${body}<div class="f-help">${help}</div></div>`;
+  }
+
+  function renderSettings() {
+    const el = $('sec-settings');
+    const a = S.admin;
+    if (!S.form) {
+      S.form = Object.assign(baseValues(), JSON.parse(JSON.stringify((S.pending && S.pending.changes) || {})));
+    }
+    const t = a.targets || [];
+    const hint = a.difficulty_scale;
+    const genres = (a.genres || []);
+    const known = new Set(genres.map(g => g.name));
+    const extra = S.form.required_genres.filter(g => !known.has(g)).map(g => ({ name: g, has_material: false, units: [] }));
+    const chips = genres.concat(extra).map(g => `
+      <label class="chip ${g.has_material ? '' : 'nomat'}" title="${esc((g.units || []).join('・'))}">
+        <input type="checkbox" data-genre="${esc(g.name)}" ${S.form.required_genres.includes(g.name) ? 'checked' : ''}>
+        <span>${esc(g.name)}${g.has_material ? '' : '（教材なし）'}</span></label>`).join('');
+
+    const pend = S.pending && S.pending.changes && Object.keys(S.pending.changes).length;
+    const applied = a.admin_sync && a.admin_sync.log && a.admin_sync.log[0];
+    el.innerHTML = `
+      <h2>問題の出し方</h2>
+      <p class="sub">ここで保存した設定は、<b>次の土曜の朝に作る問題集から</b>使われます（今週の問題は変わりません）。</p>
+      ${pend ? `<div class="pending-box"><b>反映待ちの変更があります</b>（${esc(fmtTime(S.pending.updated_at))} 保存）<br>次の土曜の朝の問題作成で使われます。</div>` : ''}
+      ${applied ? `<div class="applied-box">前回の反映: ${esc(applied)}</div>` : ''}
+      ${fieldHtml('target_difficulty', '目標難易度',
+        `次に作る週の難しさの目安です。今週 ${t[0] && t[0].target != null ? Number(t[0].target).toFixed(2) : '—'}、
+         何も変えなければ次の週は ${t[1] ? Number(t[1].target).toFixed(2) : '—'}。${hint ? `目盛りは ${esc(hint)}。` : ''}`,
+        `<div class="f-row">${stepper('target_difficulty')}</div>`)}
+      ${fieldHtml('weekly_increase', '毎週の上がり幅',
+        '目標難易度を毎週どれだけ上げるか。0 にすると上がらずに同じ難しさが続きます。',
+        `<div class="f-row">${stepper('weekly_increase')}</div>`)}
+      ${fieldHtml('daily_mix', '1日の枚数',
+        '新規 = はじめての問題、復習 = 前にやった問題。復習が足りない日は新規で補います。',
+        `<div class="f-row"><span class="lbl">平日</span>新規 ${stepper('mix.weekday.new')}</div>
+         <div class="f-row"><span class="lbl"></span>復習 ${stepper('mix.weekday.review')} <span class="sum" id="sum-weekday"></span></div>
+         <div class="f-row"><span class="lbl">土日</span>新規 ${stepper('mix.weekend.new')}</div>
+         <div class="f-row"><span class="lbl"></span>復習 ${stepper('mix.weekend.review')} <span class="sum" id="sum-weekend"></span></div>`)}
+      ${fieldHtml('easy_per_day', 'やさしめの問題（1日）',
+        '目標よりやさしい問題を毎日何枚まぜるか。最初の方に出ます。',
+        `<div class="f-row">${stepper('easy_per_day')}<span class="sum">枚</span></div>`)}
+      ${fieldHtml('required_genres', '毎日必ず入れるジャンル',
+        '選んだジャンルは毎日1問ずつ入ります。「教材なし」は教材を追加すると入るようになります。',
+        `<div class="chips">${chips}</div>`)}
+      ${fieldHtml('weak', '苦手な単元を多めに',
+        '直近4週間で正答率が低い単元を選び、週に何日か「いつもの1問に +1問」します。単元の数を 0 にすると止まります。',
+        `<div class="f-row"><span class="lbl">単元</span>${stepper('weak_units_count')}<span class="sum">つまで</span></div>
+         <div class="f-row"><span class="lbl">追加</span>${stepper('weak_extra_per_week')}<span class="sum">日／週</span></div>`)}
+      ${fieldHtml('review_min_gap_days', '復習に出すまでの日数',
+        '前に出してからこの日数がたつまで、同じ問題は復習に出しません。',
+        `<div class="f-row">${stepper('review_min_gap_days')}<span class="sum">日</span></div>`)}
+      <div class="actions">
+        <button class="primary" id="save-btn">保存する（次の土曜から）</button>
+        ${pend ? '<button class="ghost" id="cancel-btn">反映待ちの変更をやめる</button>' : ''}
+      </div>
+      <div class="msg" id="save-msg"></div>`;
+
+    el.querySelectorAll('.stepper button').forEach(b => {
+      b.onclick = () => {
+        const key = b.dataset.k, f = NUM_FIELDS[key];
+        const v = clamp(key, Number(getVal(S.form, key)) + Number(b.dataset.d) * f.step);
+        setVal(S.form, key, v);
+        el.querySelector(`input[data-k="${key}"]`).value = v.toFixed(f.digits);
+        updateMarks();
+      };
+    });
+    el.querySelectorAll('.stepper input').forEach(inp => {
+      inp.onchange = () => {
+        const key = inp.dataset.k, f = NUM_FIELDS[key];
+        const n = Number(inp.value);
+        const v = clamp(key, isNaN(n) ? getVal(S.form, key) : n);
+        setVal(S.form, key, v);
+        inp.value = v.toFixed(f.digits);
+        updateMarks();
+      };
+    });
+    el.querySelectorAll('input[data-genre]').forEach(cb => {
+      cb.onchange = () => {
+        const g = cb.dataset.genre;
+        S.form.required_genres = S.form.required_genres.filter(x => x !== g);
+        if (cb.checked) S.form.required_genres.push(g);
+        updateMarks();
+      };
+    });
+    $('save-btn').onclick = () => save(diffChanges(S.form));
+    if ($('cancel-btn')) $('cancel-btn').onclick = () => {
+      S.form = baseValues();
+      save({}, '反映待ちの変更をやめました');
+    };
+    updateMarks();
+  }
+
+  function clamp(key, v) {
+    const f = NUM_FIELDS[key];
+    const r = Math.round(v / f.step) * f.step;
+    return Number(Math.min(f.max, Math.max(f.min, r)).toFixed(f.digits + 1));
+  }
+
+  function updateMarks() {
+    const ch = diffChanges(S.form);
+    document.querySelectorAll('.field').forEach(f => {
+      const k = f.dataset.field;
+      const on = k === 'weak' ? ('weak_units_count' in ch || 'weak_extra_per_week' in ch) : (k in ch);
+      f.classList.toggle('changed', on);
+    });
+    let ok = true;
+    for (const d of ['weekday', 'weekend']) {
+      const m = S.form.daily_mix[d], sum = m.new + m.review;
+      const el = $('sum-' + d);
+      const bad = sum < 1 || sum > 30;
+      if (bad) ok = false;
+      if (el) { el.textContent = `= 1日 ${sum}枚${bad ? '（1〜30枚にしてください）' : ''}`; el.classList.toggle('bad', bad); }
+    }
+    $('save-btn').disabled = !ok;
+  }
+
+  function fmtTime(isoStr) {
+    const m = String(isoStr || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    return m ? `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}` : String(isoStr || '');
+  }
+
+  async function save(changes, okText) {
+    const msg = $('save-msg');
+    const btn = $('save-btn');
+    btn.disabled = true;
+    msg.className = 'msg';
+    msg.textContent = '保存中…';
+    try {
+      const r = await K.post('save_settings', { changes: changes });
+      if (!r || !r.ok) throw new Error(K.errorText(r && r.error) + (r && r.key ? `（${r.key}）` : ''));
+      S.pending = r.pending;
+      S.form = null;
+      renderSettings();
+      const m = $('save-msg');
+      m.className = 'msg ok';
+      m.textContent = okText || (r.pending ? '保存しました。次の土曜の朝の問題作成から使われます' : '変更はありませんでした');
+    } catch (e) {
+      msg.className = 'msg err';
+      msg.textContent = '保存できませんでした: ' + e.message;
+      btn.disabled = false;
+    }
+  }
+
+  function layout() {
+    $('main').innerHTML = `
+      <section class="sec" id="sec-week"><h2>今週</h2><p class="sub">読み込み中…</p></section>
+      <section class="sec" id="sec-weeks"><h2>成長の推移</h2><p class="sub">読み込み中…</p></section>
+      <section class="sec" id="sec-units"><h2>単元ごとのでき</h2><p class="sub">読み込み中…</p></section>
+      <section class="sec" id="sec-settings"><h2>問題の出し方</h2><p class="sub">読み込み中…</p></section>`;
+  }
+
+  async function start() {
+    if (!K.conn) return;
+    document.title = '管理';
+    $('back').href = K.linkTo('./');
+    layout();
+    const [wk, ad] = await Promise.allSettled([K.get('load_week', {}), K.get('get_admin')]);
+    S.week = wk.status === 'fulfilled' ? wk.value : { ok: false, error: wk.reason && wk.reason.message };
+    const adm = ad.status === 'fulfilled' ? ad.value : { ok: false, error: ad.reason && ad.reason.message };
+    renderThisWeekSafe();
+    if (!adm.ok || !adm.admin_data) {
+      const why = !adm.ok ? K.errorText(adm.error)
+        : 'まだデータがありません。毎週土曜の朝に作られます';
+      for (const id of ['sec-weeks', 'sec-units', 'sec-settings']) {
+        $(id).querySelector('.sub').textContent = why;
+      }
+      return;
+    }
+    S.admin = adm.admin_data;
+    S.pending = adm.pending;
+    $('stamp').textContent = `データ ${fmtTime(S.admin.generated_at)} 時点`;
+    renderThisWeekSafe();
+    renderWeeks();
+    renderUnits();
+    renderSettings();
+  }
+
+  function renderThisWeekSafe() {
+    try { renderThisWeek(); } catch (e) { $('sec-week').innerHTML = `<h2>今週</h2><p class="sub">表示できませんでした: ${esc(e.message)}</p>`; }
+  }
+
+  start();
+})();
