@@ -64,6 +64,7 @@ details.more .meters { margin-top: 10px; }
 .stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .changed .f-label::after { content: "変更"; margin-left: 6px; font-size: 10px; color: #fff; background: var(--accent); padding: 1px 6px; border-radius: 999px; vertical-align: 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.f-row .chips { margin-top: 0; flex: 1 1 0; min-width: 0; }
 .chip { position: relative; }
 .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .chip span {

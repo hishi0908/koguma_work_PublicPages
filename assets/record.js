@@ -13,7 +13,14 @@
     loadedAt: 0,
     history: null,
     saves: new Map(),
+    timeCol: 0,
+    sw: null,
+    tick: 0,
   };
+
+  const SW_KEY = 'sw1';
+  const RS_KEY = 'rs1';
+  const RS = ['m', 'l', 'xl'];
 
   const TODAY_ISO = K.iso(new Date());
 
@@ -46,7 +53,9 @@
     state.week = r.week;
     state.spreadsheetId = r.spreadsheet_id;
     state.resultCol = r.result_col;
+    state.timeCol = Number(r.time_col) || 0;
     state.items = r.items;
+    restoreSw();
     state.days = groupByDate(r.items);
     state.loadedAt = Date.now();
     let idx = prevDate ? state.days.findIndex(d => d.date === prevDate) : -1;
@@ -114,21 +123,45 @@
     </div>`;
   }
 
-  function pastList(it) {
+  function pastAll(it) {
     const key = it.unit + '|' + it.page;
     const byDate = new Map();
-    const add = (d, r) => {
+    const add = (d, r, sec) => {
       if (!d || d >= it.date) return;
       const prev = byDate.get(d);
-      if (prev === undefined || (!prev && r)) byDate.set(d, r || '');
+      if (prev === undefined || (!prev.r && r)) byDate.set(d, { r: r || '', sec: sec || (prev && prev.sec) || null });
+      else if (!prev.sec && sec) prev.sec = sec;
     };
     if (state.history && state.history !== 'error') {
-      (state.history[key] || []).forEach(([d, r]) => add(d, r));
+      (state.history[key] || []).forEach(([d, r, sec]) => add(d, r, sec));
     }
     for (const x of state.items) {
-      if (x !== it && x.unit === it.unit && String(x.page) === String(it.page)) add(x.date, x.result);
+      if (x !== it && x.unit === it.unit && String(x.page) === String(it.page)) add(x.date, x.result, x.time);
     }
-    return [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 4);
+    return [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([d, v]) => [d, v.r, v.sec]);
+  }
+
+  function pastList(it) { return pastAll(it).slice(0, 4); }
+
+  function lastTime(it) {
+    const hit = pastAll(it).find(([, , sec]) => sec > 0);
+    return hit ? { date: hit[0], sec: hit[2] } : null;
+  }
+
+  function fmtSec(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(sec / 60), s2 = sec % 60;
+    return m + ':' + String(s2).padStart(2, '0');
+  }
+
+  function masteryHtml(it) {
+    const need = Number(it.need) || 0;
+    if (!need || state.history === null) return '';
+    const before = pastAll(it).filter(([, r]) => r === '○').length;
+    if (before >= need) return '<span class="mst done">習得済み</span>';
+    const left = need - before - (it.result === '○' ? 1 : 0);
+    if (left <= 0) return '<span class="mst done">習得！</span>';
+    return `<span class="mst">習得まで ○あと${left}</span>`;
   }
 
   function pastHtml(it) {
@@ -137,12 +170,12 @@
     const list = pastList(it);
     if (!list.length) {
       const msg = state.history === 'error' ? '記録を読み込めませんでした' : 'はじめて';
-      return `<span class="first">${msg}</span>${id}`;
+      return `<span class="first">${msg}</span>${masteryHtml(it)}${id}`;
     }
     const cls = { '○': 'o', '△': 'tri', '×': 'x' };
-    const chips = list.map(([d, r]) =>
-      `<span class="h ${cls[r] || 'none'}" title="${r ? '' : '出題したが記録なし'}">${K.mmdd(d)} <b>${r || '－'}</b></span>`).join('');
-    return `<span class="lbl">これまで</span>${chips}${id}`;
+    const chips = list.map(([d, r, sec]) =>
+      `<span class="h ${cls[r] || 'none'}" title="${r ? '' : '出題したが記録なし'}">${K.mmdd(d)} <b>${r || '－'}</b>${sec ? `<i>${fmtSec(sec)}</i>` : ''}</span>`).join('');
+    return `<span class="lbl">これまで</span>${chips}${masteryHtml(it)}${id}`;
   }
 
   function refreshPast() {
@@ -155,6 +188,167 @@
   }
 
   function catCls(c) { return c === '新' ? 'shin' : c === '復' ? 'fuku' : 'ho'; }
+
+  function readHtml(it) {
+    const read = String(it.read || '').trim();
+    const memo = String(it.memo || '').trim();
+    if (!read && !memo) return '';
+    return `<div class="read">
+      <div class="read-head"><span class="read-label">よみあげ</span><button class="rs-btn" type="button" aria-label="文字の大きさを変える">文字 ${rsLabel()}</button></div>
+      ${read ? `<div class="read-body">${K.escapeHtml(read)}</div>` : ''}
+      ${memo ? `<div class="read-memo">${K.escapeHtml(memo)}</div>` : ''}
+    </div>`;
+  }
+
+  function rsGet() {
+    let v = 'l';
+    try { v = localStorage.getItem(RS_KEY) || 'l'; } catch (e) { }
+    return RS.includes(v) ? v : 'l';
+  }
+  function rsLabel() { return { m: 'ふつう', l: '大', xl: '特大' }[rsGet()]; }
+  function rsApply() {
+    document.body.classList.remove('rs-m', 'rs-l', 'rs-xl');
+    document.body.classList.add('rs-' + rsGet());
+    document.querySelectorAll('.rs-btn').forEach(b => { b.textContent = '文字 ' + rsLabel(); });
+  }
+  function rsNext() {
+    const v = RS[(RS.indexOf(rsGet()) + 1) % RS.length];
+    try { localStorage.setItem(RS_KEY, v); } catch (e) { }
+    rsApply();
+  }
+
+  function swElapsed(it) {
+    const base = Number(it.time) || 0;
+    if (state.sw && state.sw.id === it.id) return state.sw.base + Math.floor((Date.now() - state.sw.start) / 1000);
+    return base;
+  }
+
+  function swHtml(it) {
+    if (!state.timeCol) return '';
+    const id = K.escapeHtml(it.id);
+    return `<div class="sw" id="sw-${id}">${swInner(it)}</div>`;
+  }
+
+  function swInner(it) {
+    const id = K.escapeHtml(it.id);
+    const run = !!(state.sw && state.sw.id === it.id);
+    const sec = swElapsed(it);
+    const lim = Number(it.limit) || 0;
+    const over = lim && sec > lim;
+    const prev = lastTime(it);
+    const info = [];
+    if (prev) info.push(`前回 <b>${fmtSec(prev.sec)}</b><small>（${K.mmdd(prev.date)}）</small>`);
+    if (lim) info.push(`制限 <b>${fmtSec(lim)}</b>`);
+    return `<button class="sw-btn ${run ? 'run' : ''}" type="button" data-sw="${id}" aria-label="${run ? 'ストップ' : 'スタート'}">${run ? '■ ストップ' : (sec ? '▶ つづき' : '▶ スタート')}</button>
+      <span class="sw-time ${run ? 'run' : ''} ${over ? 'over' : (lim && sec ? 'in' : '')}" id="swt-${id}">${fmtSec(sec)}</span>
+      ${sec && !run ? `<button class="sw-reset" type="button" data-swr="${id}" aria-label="時間を消す">↺</button>` : ''}
+      <span class="sw-info">${info.join('<span class="sep">・</span>')}</span>`;
+  }
+
+  function swRefresh(it) {
+    const el = document.getElementById('sw-' + it.id);
+    if (el) { el.innerHTML = swInner(it); bindSw(el); }
+    swBar();
+  }
+
+  function bindSw(root) {
+    root.querySelectorAll('[data-sw]').forEach(b => { b.onclick = () => swToggle(b.dataset.sw); });
+    root.querySelectorAll('[data-swr]').forEach(b => { b.onclick = () => swReset(b.dataset.swr); });
+  }
+
+  function swSaveLocal() {
+    try {
+      if (state.sw) localStorage.setItem(SW_KEY, JSON.stringify(Object.assign({ week: state.week }, state.sw)));
+      else localStorage.removeItem(SW_KEY);
+    } catch (e) { }
+  }
+
+  function restoreSw() {
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(SW_KEY) || 'null'); } catch (e) { v = null; }
+    state.sw = null;
+    if (v && v.week === state.week && state.timeCol && state.items.some(x => x.id === v.id && !x.result)) {
+      state.sw = { id: v.id, start: Number(v.start), base: Number(v.base) || 0 };
+    }
+    swSaveLocal();
+    swTicker();
+  }
+
+  function swTicker() {
+    clearInterval(state.tick);
+    if (!state.sw) { swBar(); return; }
+    state.tick = setInterval(() => {
+      const it = state.items.find(x => state.sw && x.id === state.sw.id);
+      if (!it) return;
+      const el = document.getElementById('swt-' + it.id);
+      const sec = swElapsed(it);
+      if (el) {
+        el.textContent = fmtSec(sec);
+        const lim = Number(it.limit) || 0;
+        el.classList.toggle('over', !!(lim && sec > lim));
+      }
+      const bt = document.getElementById('swbar-t');
+      if (bt) bt.textContent = fmtSec(sec);
+    }, 250);
+    swBar();
+  }
+
+  function swBar() {
+    let bar = document.getElementById('swbar');
+    const it = state.sw && state.items.find(x => x.id === state.sw.id);
+    document.body.classList.toggle('has-swbar', !!it);
+    if (!it) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'swbar';
+      document.body.appendChild(bar);
+    }
+    bar.innerHTML = `<button class="swbar-go" type="button">${K.escapeHtml(it.weekday)} ${it.slot}番 <span id="swbar-t">${fmtSec(swElapsed(it))}</span></button>
+      <button class="swbar-stop" type="button">■ ストップ</button>`;
+    bar.querySelector('.swbar-stop').onclick = () => swStop(it.id);
+    bar.querySelector('.swbar-go').onclick = () => {
+      const i = state.days.findIndex(d => d.date === it.date);
+      if (i >= 0 && i !== state.dateIdx) { state.dateIdx = i; render(); }
+      const card = document.getElementById('card-' + it.id);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+  }
+
+  function swToggle(id) {
+    if (state.sw && state.sw.id === id) swStop(id);
+    else swStart(id);
+  }
+
+  function swStart(id) {
+    const it = state.items.find(x => x.id === id);
+    if (!it) return;
+    if (state.sw) swStop(state.sw.id);
+    state.sw = { id: id, start: Date.now(), base: Number(it.time) || 0 };
+    swSaveLocal();
+    swRefresh(it);
+    swTicker();
+  }
+
+  function swStop(id) {
+    if (!state.sw || state.sw.id !== id) return;
+    const it = state.items.find(x => x.id === id);
+    const sec = it ? swElapsed(it) : 0;
+    state.sw = null;
+    swSaveLocal();
+    swTicker();
+    if (!it) return;
+    it.time = sec;
+    swRefresh(it);
+    queueSave(it, 'time');
+  }
+
+  function swReset(id) {
+    const it = state.items.find(x => x.id === id);
+    if (!it || !confirm('この問題の時間を消しますか？')) return;
+    it.time = null;
+    swRefresh(it);
+    queueSave(it, 'time');
+  }
 
   function renderDay() {
     const day = state.days[state.dateIdx];
@@ -173,8 +367,10 @@
             <span class="pageno">P.${K.escapeHtml(it.page)}</span>
           </div>
           <div class="past" id="past-${id}">${pastHtml(it)}</div>
+          ${readHtml(it)}
           <div class="thumb">${thumbHtml(it.thumb)}</div>
           ${answerHtml(it)}
+          ${swHtml(it)}
           <div class="answers">
             ${['○', '△', '×'].map((m, i) => `<button class="btn ${['btn-o', 'btn-tri', 'btn-x'][i]} ${r === m ? 'selected' : ''}"
                data-id="${id}" data-r="${m}" aria-label="${['まる', 'さんかく', 'ばつ'][i]}">${m}</button>`).join('')}
@@ -188,6 +384,8 @@
     document.querySelectorAll('.btn[data-r]').forEach(b => {
       b.onclick = () => onAnswer(b.dataset.id, b.dataset.r);
     });
+    document.querySelectorAll('.rs-btn').forEach(b => { b.onclick = rsNext; });
+    bindSw($('main'));
     document.querySelectorAll('.ans-img img').forEach(img => {
       img.onclick = () => img.parentElement.classList.toggle('zoom');
       img.onerror = () => { img.parentElement.innerHTML = '<div class="placeholder">(こたえ画像を読み込めませんでした)</div>'; };
@@ -216,6 +414,9 @@
     if (!item) return;
     const newR = (item.result === r) ? '' : r;
     item.result = newR;
+    if (newR && state.sw && state.sw.id === id) swStop(id);
+    const past = document.getElementById('past-' + id);
+    if (past) past.innerHTML = pastHtml(item);
 
     const card = document.getElementById('card-' + id);
     if (card) {
@@ -228,24 +429,35 @@
     queueSave(item);
   }
 
-  function queueSave(item) {
-    const q = state.saves.get(item.id) || { busy: false, want: null };
-    q.want = item.result;
-    state.saves.set(item.id, q);
-    if (!q.busy) pump(item, q);
+  function queueSave(item, kind) {
+    kind = kind || 'result';
+    const key = kind + ':' + item.id;
+    const q = state.saves.get(key) || { busy: false, want: null };
+    q.want = kind === 'time' ? (item.time == null ? '' : item.time) : item.result;
+    state.saves.set(key, q);
+    if (!q.busy) pump(item, q, kind);
     updateSaveToast();
   }
 
-  async function pump(item, q) {
+  function send(item, v, kind) {
+    if (kind === 'time') {
+      return K.post('save_time', {
+        spreadsheet_id: state.spreadsheetId, row: item.row, time_col: state.timeCol, seconds: v,
+      });
+    }
+    return K.post('save_result', {
+      spreadsheet_id: state.spreadsheetId, row: item.row, result_col: state.resultCol, result: v,
+    });
+  }
+
+  async function pump(item, q, kind) {
     q.busy = true;
     const card = () => document.getElementById('card-' + item.id);
     while (q.want !== null) {
       const v = q.want;
       q.want = null;
       try {
-        const r = await K.post('save_result', {
-          spreadsheet_id: state.spreadsheetId, row: item.row, result_col: state.resultCol, result: v,
-        });
+        const r = await send(item, v, kind);
         if (!r || !r.ok) throw new Error(K.errorText(r && r.error));
         if (card()) card().classList.remove('unsaved');
       } catch (e) {
@@ -272,10 +484,11 @@
 
   if (!K.conn) return;
   document.title = '採点';
+  rsApply();
   $('gear').href = K.linkTo('admin.html');
   document.addEventListener('visibilitychange', () => {
     const busy = [...state.saves.values()].some(q => q.busy);
-    if (document.visibilityState === 'visible' && !busy && state.loadedAt && Date.now() - state.loadedAt > 30 * 60 * 1000) {
+    if (document.visibilityState === 'visible' && !busy && !state.sw && state.loadedAt && Date.now() - state.loadedAt > 30 * 60 * 1000) {
       loadWeek(state.week, true);
     }
   });

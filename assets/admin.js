@@ -321,18 +321,19 @@
     const recent = units.filter(u => u.n_recent > 0);
     const old = units.filter(u => !u.n_recent);
     const tag = u => (weakThis.has(u.unit) || weakNextSet.has(u.unit)) ? '<span class="tag-weak">⚠ 苦手</span>' : '';
+    const mst = u => (u.problems ? `・習得 ${u.mastered || 0}/${u.problems}` : '');
     const row = u => meterRow(
-      `${esc(u.unit)}${tag(u)}<small>${u.age}・直近 ${u.n_recent}問</small>`,
+      `${esc(u.unit)}${tag(u)}<small>${u.age}・直近 ${u.n_recent}問${mst(u)}</small>`,
       u.rate_recent, pct(u.rate_recent), { aria: `${u.unit} 正答率 ${pct(u.rate_recent)}` });
     const rowOld = u => meterRow(
-      `${esc(u.unit)}<small>${u.age}・前回 ${K.mmdd(u.last_date)}・全部で ${u.n_all}問</small>`,
+      `${esc(u.unit)}<small>${u.age}・前回 ${K.mmdd(u.last_date)}・全部で ${u.n_all}問${mst(u)}</small>`,
       u.rate_all, pct(u.rate_all), { aria: `${u.unit} これまでの正答率 ${pct(u.rate_all)}` });
     const weakText = weakNext.length
       ? weakNext.map(w => `${esc(w.unit)}（${w.rate_pct}%・${w.n}問）`).join('、')
       : 'なし';
     el.innerHTML = `
       <h2>単元ごとのでき（直近4週間）</h2>
-      <p class="sub">正答率の低い順。<span class="tag-weak">⚠ 苦手</span> は、多めに出している（または次の週に多めに出す）単元です。</p>
+      <p class="sub">正答率の低い順。<span class="tag-weak">⚠ 苦手</span> は、多めに出している（または次の週に多めに出す）単元です。${a.mastery_text ? `<br>習得 = 習得した問題の数／問題の数（${esc(a.mastery_text)}。習得した問題は復習に出ません）。` : ''}</p>
       <div class="weak-line">次の週に多めに出す予定の苦手な単元: ${weakText}</div>
       <div class="meters">${recent.map(row).join('') || '<div class="m-name">直近4週間の記録がありません</div><div></div><div></div>'}</div>
       ${old.length ? `<details class="more"><summary>最近やっていない単元（${old.length}）</summary><div class="meters">${old.map(rowOld).join('')}</div></details>` : ''}`;
@@ -349,12 +350,15 @@
     'mix.weekday.review':{ min: 0, max: 30, step: 1, digits: 0 },
     'mix.weekend.new':   { min: 0, max: 30, step: 1, digits: 0 },
     'mix.weekend.review':{ min: 0, max: 30, step: 1, digits: 0 },
+    extra_per_day:       { min: 0, max: 5, step: 1, digits: 0 },
   };
+
+  function hasExtra() { return !!(S.admin.extra_label && 'extra_per_day' in S.admin.settings); }
 
   function baseValues() {
     const s = S.admin.settings;
     const next = (S.admin.targets || [])[1];
-    return {
+    const v = {
       target_difficulty: next ? Number(next.target) : Number(s.difficulty.base),
       weekly_increase: Number(s.weekly_increase || 0),
       daily_mix: JSON.parse(JSON.stringify(s.daily_mix)),
@@ -364,10 +368,18 @@
       weak_extra_per_week: s.weak_extra_per_week,
       review_min_gap_days: s.review_min_gap_days,
     };
+    if (hasExtra()) {
+      v.extra_per_day = Number(s.extra_per_day) || 0;
+      v.extra_mode = s.extra_mode === 'replace' ? 'replace' : 'add';
+      v.extra_stars = (s.extra_stars || [1]).map(Number);
+    }
+    return v;
   }
 
   function same(key, x, y) {
     if (key === 'required_genres') return x.length === y.length && [...x].sort().join('|') === [...y].sort().join('|');
+    if (key === 'extra_stars') return x.length === y.length && [...x].sort().join('|') === [...y].sort().join('|');
+    if (key === 'extra_mode') return x === y;
     if (key === 'daily_mix') return ['weekday', 'weekend'].every(d => x[d].new === y[d].new && x[d].review === y[d].review);
     return Math.abs(Number(x) - Number(y)) < 1e-9;
   }
@@ -452,6 +464,7 @@
       ${fieldHtml('review_min_gap_days', '復習に出すまでの日数',
         '前に出してからこの日数がたつまで、同じ問題は復習に出しません。',
         `<div class="f-row">${stepper('review_min_gap_days')}<span class="sum">日</span></div>`)}
+      ${hasExtra() ? extraHtml() : ''}
       <div class="actions">
         <button class="primary" id="save-btn">保存する（次の土曜から）</button>
         ${pend ? '<button class="ghost" id="cancel-btn">反映待ちの変更をやめる</button>' : ''}
@@ -485,12 +498,45 @@
         updateMarks();
       };
     });
+    el.querySelectorAll('input[data-xmode]').forEach(rb => {
+      rb.onchange = () => { if (rb.checked) { S.form.extra_mode = rb.dataset.xmode; updateMarks(); } };
+    });
+    el.querySelectorAll('input[data-xstar]').forEach(cb => {
+      cb.onchange = () => {
+        const n = Number(cb.dataset.xstar);
+        S.form.extra_stars = S.form.extra_stars.filter(x => x !== n);
+        if (cb.checked) S.form.extra_stars.push(n);
+        S.form.extra_stars.sort();
+        updateMarks();
+      };
+    });
     $('save-btn').onclick = () => save(diffChanges(S.form));
     if ($('cancel-btn')) $('cancel-btn').onclick = () => {
       S.form = baseValues();
       save({}, '反映待ちの変更をやめました');
     };
     updateMarks();
+  }
+
+  function extraHtml() {
+    const a = S.admin;
+    const name = esc(a.extra_label);
+    const pool = a.extra_pool || {};
+    const stars = [1, 2, 3].map(n => {
+      const p = pool[String(n)];
+      const cnt = p ? `（${p.problems}問${p.mastered ? `・習得 ${p.mastered}` : ''}）` : '';
+      return `<label class="chip"><input type="checkbox" data-xstar="${n}" ${S.form.extra_stars.includes(n) ? 'checked' : ''}>
+        <span>${'★'.repeat(n)}${cnt}</span></label>`;
+    }).join('');
+    const modes = [['add', 'いつもの枚数に足す'], ['replace', 'いつもの枚数の中に入れる']].map(([k, t]) =>
+      `<label class="chip"><input type="radio" name="xmode" data-xmode="${k}" ${S.form.extra_mode === k ? 'checked' : ''}><span>${t}</span></label>`).join('');
+    return fieldHtml('extra', `${name}の問題`,
+      `毎日、${name}の問題を何枚入れるか。0 にすると入りません。<br>
+       「足す」は 1日の枚数がその分ふえます。「中に入れる」は 1日の枚数は変えずに、復習（足りなければ新規）を減らして入れます。<br>
+       ★は難しさ（★1 がやさしい）。選んだ★の中から、まだ出していない問題を中心に、前に出した問題の復習もまぜます（習得した問題は出ません）。`,
+      `<div class="f-row"><span class="lbl">1日</span>${stepper('extra_per_day')}<span class="sum">枚</span></div>
+       <div class="f-row"><span class="lbl">入れ方</span><div class="chips">${modes}</div></div>
+       <div class="f-row"><span class="lbl">★</span><div class="chips">${stars}</div><span class="sum" id="sum-xstar"></span></div>`);
   }
 
   function clamp(key, v) {
@@ -503,7 +549,8 @@
     const ch = diffChanges(S.form);
     document.querySelectorAll('.field').forEach(f => {
       const k = f.dataset.field;
-      const on = k === 'weak' ? ('weak_units_count' in ch || 'weak_extra_per_week' in ch) : (k in ch);
+      const on = k === 'weak' ? ('weak_units_count' in ch || 'weak_extra_per_week' in ch)
+        : k === 'extra' ? ('extra_per_day' in ch || 'extra_mode' in ch || 'extra_stars' in ch) : (k in ch);
       f.classList.toggle('changed', on);
     });
     let ok = true;
@@ -512,7 +559,19 @@
       const el = $('sum-' + d);
       const bad = sum < 1 || sum > 30;
       if (bad) ok = false;
-      if (el) { el.textContent = `= 1日 ${sum}枚${bad ? '（1〜30枚にしてください）' : ''}`; el.classList.toggle('bad', bad); }
+      let add = '';
+      if (hasExtra() && S.form.extra_per_day > 0) {
+        add = S.form.extra_mode === 'add'
+          ? `（＋${esc(S.admin.extra_label)} ${S.form.extra_per_day}枚 = ${sum + S.form.extra_per_day}枚）`
+          : `（うち${esc(S.admin.extra_label)} ${S.form.extra_per_day}枚）`;
+      }
+      if (el) { el.innerHTML = `= 1日 ${sum}枚${bad ? '（1〜30枚にしてください）' : add}`; el.classList.toggle('bad', bad); }
+    }
+    if (hasExtra()) {
+      const xs = $('sum-xstar');
+      const none = S.form.extra_stars.length === 0;
+      if (none) ok = false;
+      if (xs) { xs.textContent = none ? '1つ以上えらんでください' : ''; xs.classList.toggle('bad', none); }
     }
     $('save-btn').disabled = !ok;
   }
