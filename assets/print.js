@@ -22,12 +22,13 @@
   }
 
   function titleOf(f) {
+    const c = f.color ? 'カラー ' : '';
     if (f.kind === 'week') {
-      const [a, b] = f.name.replace('.pdf', '').split('-');
-      return `1週間分（${md(ymd(a))}〜${md(ymd(b))}）`;
+      const [a, b] = f.name.slice(0, 17).split('-');
+      return `${c}1週間分（${md(ymd(a))}〜${md(ymd(b))}）`;
     }
     const d = ymd(f.name);
-    return `${md(d)}（${WD[d.getDay()]}）`;
+    return `${c}${md(d)}（${WD[d.getDay()]}）`;
   }
 
   function note(text) {
@@ -61,9 +62,12 @@
   function render() {
     const w = P.weeks[P.wi];
     const today = todayKey();
-    const days = w.files.filter(f => f.kind === 'day' && /^\d{8}\.pdf$/.test(f.name))
+    const days = w.files.filter(f => f.kind === 'day' && !f.color && /^\d{8}\.pdf$/.test(f.name))
       .sort((a, b) => (a.name < b.name ? -1 : 1));
-    const whole = w.files.find(f => f.kind === 'week');
+    const whole = w.files.find(f => f.kind === 'week' && !f.color);
+    const cdays = w.files.filter(f => f.kind === 'day' && f.color).sort((a, b) => (a.name < b.name ? -1 : 1));
+    const cwhole = w.files.find(f => f.kind === 'week' && f.color);
+    const cset = new Set(cdays.map(f => f.name.slice(0, 8)));
 
     const tabs = P.weeks.length < 2 ? '' : `<div class="pr-weeks" role="tablist" aria-label="週">${P.weeks.map((x, i) =>
       `<button type="button" role="tab" class="pr-wk${i === P.wi ? ' on' : ''}" aria-selected="${i === P.wi}" data-wi="${i}">
@@ -73,10 +77,26 @@
       const d = ymd(f.name);
       const isToday = f.name.slice(0, 8) === today;
       const extra = isToday ? '今日' : d.getDay() === 6 ? '表紙つき' : '';
+      const hasC = cset.has(f.name.slice(0, 8));
       return `<button type="button" class="pr-day${isToday ? ' today' : ''}" data-name="${esc(f.name)}"
-        aria-label="${esc(titleOf(f))}の問題を開く">
-        <b>${WD[d.getDay()]}</b><span>${md(d)}</span><small>${extra}</small></button>`;
+        aria-label="${esc(titleOf(f))}の問題を開く${hasC ? '（ほかにカラーのページあり）' : ''}">
+        <b>${WD[d.getDay()]}</b><span>${md(d)}</span><small>${extra}</small>${hasC ? '<i class="pr-cdot" aria-hidden="true"></i>' : ''}</button>`;
     }).join('');
+
+    const cBtns = cdays.map(f => {
+      const d = ymd(f.name);
+      const isToday = f.name.slice(0, 8) === today;
+      return `<button type="button" class="pr-day pr-c${isToday ? ' today' : ''}" data-name="${esc(f.name)}"
+        aria-label="${esc(titleOf(f))}のページを開く">
+        <b>${WD[d.getDay()]}</b><span>${md(d)}</span><small>${isToday ? '今日' : ''}</small></button>`;
+    }).join('');
+    const colorHtml = (cdays.length || cwhole) ? `
+      <div class="pr-color">
+        <div class="pr-ctitle">カラー印刷 <small>白黒のファイルには入っていないページです。カラーで印刷してください</small></div>
+        ${cdays.length ? `<div class="pr-days">${cBtns}</div>` : ''}
+        ${cwhole ? `<button type="button" class="ghost pr-all pr-c" data-name="${esc(cwhole.name)}">カラーの1週間分まとめて
+          <small>${mb(cwhole.size)}</small></button>` : ''}
+      </div>` : '';
 
     P.el.innerHTML = `
       <h2>印刷</h2>
@@ -84,7 +104,8 @@
       ${tabs}
       ${days.length ? `<div class="pr-days">${dayBtns}</div>` : '<p class="note">この週は1日ずつの PDF がありません。下の「1週間分」を使ってください。</p>'}
       ${whole ? `<button type="button" class="ghost pr-all" data-name="${esc(whole.name)}">1週間分まとめて
-        <small>${mb(whole.size)}${whole.size > 5 * 1048576 ? '・読み込みに時間がかかります' : ''}</small></button>` : ''}`;
+        <small>${mb(whole.size)}${whole.size > 5 * 1048576 ? '・読み込みに時間がかかります' : ''}</small></button>` : ''}
+      ${colorHtml}`;
 
     P.el.querySelectorAll('.pr-wk').forEach(b => {
       b.onclick = () => { P.wi = +b.dataset.wi; render(); };

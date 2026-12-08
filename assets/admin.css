@@ -131,6 +131,15 @@ details.more .meters { margin-top: 10px; }
 .pr-day:active, .pr-wk:active { background: #f3f4f6; }
 .pr-all { display: block; width: 100%; margin-top: 10px; text-align: center; color: var(--text-1); }
 .pr-all small { display: block; font-size: 11px; color: var(--faint); margin-top: 2px; }
+.pr-day { position: relative; }
+.pr-cdot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%;
+  background: conic-gradient(#ef4444 0 33%, #22c55e 0 66%, #3b82f6 0); }
+.pr-color { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.pr-ctitle { font-size: 14px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pr-ctitle::before { content: ""; width: 12px; height: 12px; border-radius: 50%;
+  background: conic-gradient(#ef4444 0 33%, #22c55e 0 66%, #3b82f6 0); }
+.pr-ctitle small { flex-basis: 100%; font-size: 11px; font-weight: 400; color: var(--text-2); }
+.pr-c { border-color: #c4b5fd; background: #faf5ff; }
 
 html.pv-open, html.pv-open body { overflow: hidden; }
 .pv { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: #e9ebef; }
