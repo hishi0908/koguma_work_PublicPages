@@ -377,13 +377,55 @@
 
   function figSvg(id) { return ((state.explain && state.explain.figs) || {})[id] || ''; }
 
-  function svgSrc(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
+  const svgCache = {};
+  function svgNode(id) {
+    if (!(id in svgCache)) {
+      let out = null;
+      try {
+        const doc = new DOMParser().parseFromString(figSvg(id), 'image/svg+xml');
+        const svg = doc.documentElement;
+        if (svg && svg.nodeName.toLowerCase() === 'svg' && !doc.getElementsByTagName('parsererror').length) {
+          svg.querySelectorAll('script,foreignObject,iframe,image,use,a,style,feImage').forEach(n => n.remove());
+          svg.querySelectorAll('animate,set,animateMotion,animateTransform').forEach(n => {
+            const at = (n.getAttribute('attributeName') || '').toLowerCase();
+            if (at.startsWith('on') || at.endsWith('href')) n.remove();
+          });
+          [svg, ...svg.querySelectorAll('*')].forEach(n => {
+            for (const a of [...n.attributes]) {
+              const nm = a.name.toLowerCase();
+              if (nm.startsWith('on') || (nm.endsWith('href') && !a.value.trim().startsWith('#'))) n.removeAttribute(a.name);
+            }
+          });
+          svg.removeAttribute('width');
+          svg.removeAttribute('height');
+          svg.setAttribute('role', 'img');
+          out = svg;
+        }
+      } catch (_) { out = null; }
+      svgCache[id] = out;
+    }
+    return svgCache[id] ? document.importNode(svgCache[id], true) : null;
+  }
+
+  function mountFigs(root) {
+    root.querySelectorAll('.fig-svg[data-fig]').forEach(el => {
+      const n = svgNode(el.dataset.fig);
+      if (n) {
+        el.replaceChildren(n);
+        if (n.setCurrentTime) n.setCurrentTime(0);
+      }
+    });
+  }
+
+  function restartFigs(root) {
+    root.querySelectorAll('.fig-svg svg').forEach(n => { if (n.setCurrentTime) n.setCurrentTime(0); });
+  }
 
   function kidFigs(e) {
     const out = [];
-    if (e.p.fig && figSvg(e.p.fig)) out.push({ svg: figSvg(e.p.fig), caption: e.p.point || '' });
+    if (e.p.fig && figSvg(e.p.fig)) out.push({ id: e.p.fig, caption: e.p.point || '' });
     for (const f of e.g.figs || []) {
-      if (f.kid && figSvg(f.id) && !(e.p.fig === f.id)) out.push({ svg: figSvg(f.id), caption: f.caption || '' });
+      if (f.kid && figSvg(f.id) && !(e.p.fig === f.id)) out.push({ id: f.id, caption: f.caption || '' });
     }
     return out;
   }
@@ -401,9 +443,8 @@
   }
 
   function figHtml(id, caption) {
-    const svg = figSvg(id);
-    if (!svg) return '';
-    return `<figure><img src="${svgSrc(svg)}" alt="${K.escapeHtml(caption || '')}">${caption ? `<figcaption>${K.escapeHtml(caption)}</figcaption>` : ''}</figure>`;
+    if (!figSvg(id)) return '';
+    return `<figure><div class="fig-svg" data-fig="${K.escapeHtml(id)}" aria-label="${K.escapeHtml(caption || '')}"></div>${caption ? `<figcaption>${K.escapeHtml(caption)}</figcaption>` : ''}</figure>`;
   }
 
   function explainInner(it) {
@@ -439,8 +480,12 @@
 
   function bindExplain(root) {
     root.querySelectorAll('details.exp').forEach(d => {
-      d.ontoggle = () => { if (d.open) state.expOpen.add(d.dataset.id); else state.expOpen.delete(d.dataset.id); };
+      d.ontoggle = () => {
+        if (d.open) { state.expOpen.add(d.dataset.id); restartFigs(d); } else state.expOpen.delete(d.dataset.id);
+      };
     });
+    root.querySelectorAll('details.exp-g').forEach(d => { d.ontoggle = () => { if (d.open) restartFigs(d); }; });
+    mountFigs(root);
     root.querySelectorAll('.kv-open').forEach(b => { b.onclick = () => openKid(b.dataset.id); });
   }
 
@@ -470,9 +515,10 @@
           <span class="kv-n">${figs.length > 1 ? `${i + 1} / ${figs.length}` : ''}</span>
           <button class="kv-again" type="button">↺ もういちど</button>
         </div>
-        <div class="kv-stage"><img src="${svgSrc(f.svg)}" alt="${K.escapeHtml(f.caption || '')}"></div>
+        <div class="kv-stage"><div class="fig-svg" data-fig="${K.escapeHtml(f.id)}" aria-label="${K.escapeHtml(f.caption || '')}"></div></div>
         ${f.caption ? `<div class="kv-cap">${K.escapeHtml(f.caption)}</div>` : ''}
         ${figs.length > 1 ? `<div class="kv-nav"><button class="kv-prev" type="button" ${i === 0 ? 'disabled' : ''}>‹ まえ</button><button class="kv-next" type="button" ${i === figs.length - 1 ? 'disabled' : ''}>つぎ ›</button></div>` : ''}`;
+      mountFigs(box);
       box.querySelector('.kv-close').onclick = close;
       box.querySelector('.kv-again').onclick = draw;
       const pv = box.querySelector('.kv-prev'), nx = box.querySelector('.kv-next');
