@@ -16,6 +16,8 @@
     timeCol: 0,
     sw: null,
     tick: 0,
+    explain: null,
+    expOpen: new Set(),
   };
 
   const SW_KEY = 'sw1';
@@ -350,6 +352,138 @@
     queueSave(it, 'time');
   }
 
+  async function loadExplain() {
+    try {
+      const r = await K.get('get_admin');
+      const ex = r && r.ok && r.admin_data && r.admin_data.explain;
+      state.explain = (ex && ex.genres) ? ex : 'none';
+    } catch (e) {
+      state.explain = 'none';
+    }
+    refreshExplain();
+  }
+
+  function explainFor(it) {
+    const ex = state.explain;
+    if (!ex || ex === 'none') return null;
+    const key = it.unit + '|' + it.page;
+    const genre = (ex.page_genre || {})[key] || (ex.unit_genre || {})[it.unit] || '';
+    const g = (ex.genres || {})[genre] || null;
+    const p = (ex.pages || {})[key] || null;
+    if (!g && !p) return null;
+    return { genre, g: g || {}, p: p || {} };
+  }
+
+  function svgSrc(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
+
+  function kidFigs(e) {
+    return [...(e.p.figs || []), ...(e.g.figs || [])].filter(f => f.kid);
+  }
+
+  function expList(title, arr, cls) {
+    if (!arr || !arr.length) return '';
+    return `<div class="exp-sec ${cls}"><div class="exp-h">${title}</div><ul>${arr.map(t => `<li>${K.escapeHtml(t)}</li>`).join('')}</ul></div>`;
+  }
+
+  function expBlock(o, cls) {
+    return `${o.point ? `<div class="exp-point ${cls || ''}">${K.escapeHtml(o.point)}</div>` : ''}
+      ${expList('こう いって みる', o.say, 'say')}
+      ${expList('ものを つかって たしかめる', o.try, 'try')}
+      ${expList('つまずきやすい ところ', o.watch, 'watch')}`;
+  }
+
+  function figsHtml(figs) {
+    if (!figs || !figs.length) return '';
+    return `<div class="exp-figs">${figs.map(f => `<figure><img src="${svgSrc(f.svg)}" alt="${K.escapeHtml(f.caption || '')}">${f.caption ? `<figcaption>${K.escapeHtml(f.caption)}</figcaption>` : ''}</figure>`).join('')}</div>`;
+  }
+
+  function explainInner(it) {
+    const e = explainFor(it);
+    if (!e) return '';
+    const ex = state.explain;
+    const id = K.escapeHtml(it.id);
+    const kids = kidFigs(e);
+    const vids = [...(e.p.videos || []), ...(e.g.videos || [])].filter(v => /^https:\/\//.test(v.url || ''));
+    const hasPage = e.p.point || (e.p.say || []).length || (e.p.try || []).length || (e.p.watch || []).length;
+    const show = (kids.length || vids.length) ? `<div class="exp-show">
+        ${kids.length ? `<button class="kv-open" type="button" data-id="${id}">▶ みせる</button>` : ''}
+        ${vids.map(v => `<a class="exp-vid" href="${K.escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer">▶ ${K.escapeHtml(v.title || 'どうが')}</a>`).join('')}
+      </div>` : '';
+    return `<details class="exp" data-id="${id}" ${state.expOpen.has(it.id) ? 'open' : ''}>
+      <summary><span class="exp-label">${K.escapeHtml(ex.label || 'せつめい')}</span><span class="exp-genre">${K.escapeHtml(e.genre)}</span></summary>
+      <div class="exp-body">
+        ${show}
+        ${hasPage ? `<div class="exp-page"><div class="exp-ph">このページでは</div>${expBlock(e.p, 'page')}</div>` : ''}
+        ${figsHtml(e.p.figs)}
+        ${expBlock(e.g)}
+        ${figsHtml(e.g.figs)}
+      </div>
+    </details>`;
+  }
+
+  function explainHtml(it) {
+    return `<div class="exp-wrap" id="exp-${K.escapeHtml(it.id)}">${explainInner(it)}</div>`;
+  }
+
+  function bindExplain(root) {
+    root.querySelectorAll('details.exp').forEach(d => {
+      d.ontoggle = () => { if (d.open) state.expOpen.add(d.dataset.id); else state.expOpen.delete(d.dataset.id); };
+    });
+    root.querySelectorAll('.kv-open').forEach(b => { b.onclick = () => openKid(b.dataset.id); });
+  }
+
+  function refreshExplain() {
+    const day = state.days[state.dateIdx];
+    if (!day) return;
+    for (const it of day.items) {
+      const el = document.getElementById('exp-' + it.id);
+      if (el) { el.innerHTML = explainInner(it); bindExplain(el); }
+    }
+  }
+
+  function openKid(id) {
+    const it = state.items.find(x => x.id === id);
+    const e = it && explainFor(it);
+    const figs = e ? kidFigs(e) : [];
+    if (!figs.length) return;
+    let i = 0;
+    const box = document.createElement('div');
+    box.className = 'kv';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    const draw = () => {
+      const f = figs[i];
+      box.innerHTML = `<div class="kv-bar">
+          <button class="kv-close" type="button">‹ とじる</button>
+          <span class="kv-n">${figs.length > 1 ? `${i + 1} / ${figs.length}` : ''}</span>
+          <button class="kv-again" type="button">↺ もういちど</button>
+        </div>
+        <div class="kv-stage"><img src="${svgSrc(f.svg)}" alt="${K.escapeHtml(f.caption || '')}"></div>
+        ${f.caption ? `<div class="kv-cap">${K.escapeHtml(f.caption)}</div>` : ''}
+        ${figs.length > 1 ? `<div class="kv-nav"><button class="kv-prev" type="button" ${i === 0 ? 'disabled' : ''}>‹ まえ</button><button class="kv-next" type="button" ${i === figs.length - 1 ? 'disabled' : ''}>つぎ ›</button></div>` : ''}`;
+      box.querySelector('.kv-close').onclick = close;
+      box.querySelector('.kv-again').onclick = draw;
+      const pv = box.querySelector('.kv-prev'), nx = box.querySelector('.kv-next');
+      if (pv) pv.onclick = () => { i = Math.max(0, i - 1); draw(); };
+      if (nx) nx.onclick = () => { i = Math.min(figs.length - 1, i + 1); draw(); };
+    };
+    const onKey = ev => { if (ev.key === 'Escape') close(); };
+    const onPop = () => close(true);
+    function close(fromPop) {
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', onPop);
+      box.remove();
+      document.body.classList.remove('kv-on');
+      if (fromPop !== true && history.state && history.state.kv) history.back();
+    }
+    draw();
+    document.body.appendChild(box);
+    document.body.classList.add('kv-on');
+    document.addEventListener('keydown', onKey);
+    history.pushState({ kv: 1 }, '');
+    window.addEventListener('popstate', onPop);
+  }
+
   function renderDay() {
     const day = state.days[state.dateIdx];
     if (!day) return;
@@ -370,6 +504,7 @@
           ${readHtml(it)}
           <div class="thumb">${thumbHtml(it.thumb)}</div>
           ${answerHtml(it)}
+          ${explainHtml(it)}
           ${swHtml(it)}
           <div class="answers">
             ${['○', '△', '×'].map((m, i) => `<button class="btn ${['btn-o', 'btn-tri', 'btn-x'][i]} ${r === m ? 'selected' : ''}"
@@ -386,6 +521,7 @@
     });
     document.querySelectorAll('.rs-btn').forEach(b => { b.onclick = rsNext; });
     bindSw($('main'));
+    bindExplain($('main'));
     document.querySelectorAll('.ans-img img').forEach(img => {
       img.onclick = () => img.parentElement.classList.toggle('zoom');
       img.onerror = () => { img.parentElement.innerHTML = '<div class="placeholder">(こたえ画像を読み込めませんでした)</div>'; };
@@ -495,4 +631,5 @@
   const initialWeek = new URLSearchParams(location.search).get('week') || '';
   loadWeek(initialWeek);
   loadHistory();
+  loadExplain();
 })();
