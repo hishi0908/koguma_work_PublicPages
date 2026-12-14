@@ -369,15 +369,23 @@
     const key = it.unit + '|' + it.page;
     const genre = (ex.page_genre || {})[key] || (ex.unit_genre || {})[it.unit] || '';
     const g = (ex.genres || {})[genre] || null;
-    const p = (ex.pages || {})[key] || null;
+    const pid = (ex.pages || {})[key];
+    const p = pid ? ((ex.page_items || {})[pid] || null) : null;
     if (!g && !p) return null;
     return { genre, g: g || {}, p: p || {} };
   }
 
+  function figSvg(id) { return ((state.explain && state.explain.figs) || {})[id] || ''; }
+
   function svgSrc(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
 
   function kidFigs(e) {
-    return [...(e.p.figs || []), ...(e.g.figs || [])].filter(f => f.kid);
+    const out = [];
+    if (e.p.fig && figSvg(e.p.fig)) out.push({ svg: figSvg(e.p.fig), caption: e.p.point || '' });
+    for (const f of e.g.figs || []) {
+      if (f.kid && figSvg(f.id) && !(e.p.fig === f.id)) out.push({ svg: figSvg(f.id), caption: f.caption || '' });
+    }
+    return out;
   }
 
   function expList(title, arr, cls) {
@@ -385,16 +393,17 @@
     return `<div class="exp-sec ${cls}"><div class="exp-h">${title}</div><ul>${arr.map(t => `<li>${K.escapeHtml(t)}</li>`).join('')}</ul></div>`;
   }
 
-  function expBlock(o, cls) {
-    return `${o.point ? `<div class="exp-point ${cls || ''}">${K.escapeHtml(o.point)}</div>` : ''}
+  function expBlock(o) {
+    return `${o.point ? `<div class="exp-point">${K.escapeHtml(o.point)}</div>` : ''}
       ${expList('こう いって みる', o.say, 'say')}
       ${expList('ものを つかって たしかめる', o.try, 'try')}
       ${expList('つまずきやすい ところ', o.watch, 'watch')}`;
   }
 
-  function figsHtml(figs) {
-    if (!figs || !figs.length) return '';
-    return `<div class="exp-figs">${figs.map(f => `<figure><img src="${svgSrc(f.svg)}" alt="${K.escapeHtml(f.caption || '')}">${f.caption ? `<figcaption>${K.escapeHtml(f.caption)}</figcaption>` : ''}</figure>`).join('')}</div>`;
+  function figHtml(id, caption) {
+    const svg = figSvg(id);
+    if (!svg) return '';
+    return `<figure><img src="${svgSrc(svg)}" alt="${K.escapeHtml(caption || '')}">${caption ? `<figcaption>${K.escapeHtml(caption)}</figcaption>` : ''}</figure>`;
   }
 
   function explainInner(it) {
@@ -405,18 +414,21 @@
     const kids = kidFigs(e);
     const vids = [...(e.p.videos || []), ...(e.g.videos || [])].filter(v => /^https:\/\//.test(v.url || ''));
     const hasPage = e.p.point || (e.p.say || []).length || (e.p.try || []).length || (e.p.watch || []).length;
+    const hasGenre = e.g.point || (e.g.say || []).length;
     const show = (kids.length || vids.length) ? `<div class="exp-show">
         ${kids.length ? `<button class="kv-open" type="button" data-id="${id}">▶ みせる</button>` : ''}
         ${vids.map(v => `<a class="exp-vid" href="${K.escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer">▶ ${K.escapeHtml(v.title || 'どうが')}</a>`).join('')}
       </div>` : '';
+    const gFigs = (e.g.figs || []).filter(f => f.id !== e.p.fig).map(f => figHtml(f.id, f.caption)).join('');
+    const genreBody = `${expBlock(e.g)}${gFigs ? `<div class="exp-figs">${gFigs}</div>` : ''}`;
     return `<details class="exp" data-id="${id}" ${state.expOpen.has(it.id) ? 'open' : ''}>
       <summary><span class="exp-label">${K.escapeHtml(ex.label || 'せつめい')}</span><span class="exp-genre">${K.escapeHtml(e.genre)}</span></summary>
       <div class="exp-body">
         ${show}
-        ${hasPage ? `<div class="exp-page"><div class="exp-ph">このページでは</div>${expBlock(e.p, 'page')}</div>` : ''}
-        ${figsHtml(e.p.figs)}
-        ${expBlock(e.g)}
-        ${figsHtml(e.g.figs)}
+        ${hasPage ? `<div class="exp-page"><div class="exp-ph">この もんだい</div>${expBlock(e.p)}${e.p.fig ? `<div class="exp-figs">${figHtml(e.p.fig, '')}</div>` : ''}</div>` : ''}
+        ${hasGenre ? (hasPage
+          ? `<details class="exp-g"><summary>${K.escapeHtml(e.genre)} ぜんたいの コツ</summary><div class="exp-gbody">${genreBody}</div></details>`
+          : `<div class="exp-gbody">${genreBody}</div>`) : ''}
       </div>
     </details>`;
   }

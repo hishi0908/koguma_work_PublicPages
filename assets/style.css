@@ -243,3 +243,11 @@ body.kv-on { overflow: hidden; }
 .kv-nav { display: flex; justify-content: space-between; padding: 0 12px 14px; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
 .kv-nav button { border: 0; background: #f97316; color: #fff; border-radius: 999px; padding: 10px 22px; font-size: 18px; font-weight: 800; }
 .kv-nav button:disabled { opacity: .3; }
+.exp-page { border-style: solid; border-color: #fdba74; background: #fffaf3; }
+.exp-ph { font-size: 12px; }
+.exp-page .exp-figs { margin-bottom: 0; }
+.exp-g { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.exp-g > summary { padding: 8px 10px; font-size: 13px; font-weight: 700; color: var(--sub); cursor: pointer; }
+.exp-g[open] > summary { border-bottom: 1px solid var(--line); }
+.exp-gbody { padding: 4px 10px 10px; }
+.exp-body > .exp-gbody { padding: 0; }
