@@ -139,3 +139,9 @@ tr.pub td{background:var(--sky);color:#fff;font-weight:900;font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 #pframe{position:fixed;right:0;bottom:0;width:2px;height:2px;border:0;opacity:0}
+tr.miss td{color:#9aa3b2;background:#f4f5f7}
+tr.miss td b{font-weight:500}
+.mtag{display:inline-block;margin-inline-start:8px;padding:1px 8px;border-radius:999px;background:#d9dde4;color:#5b6577;font-size:12px;font-weight:700;vertical-align:1px}
+.kmiss{color:#8a93a3}
+.kmiss b{color:#8a93a3!important}
+@media(max-width:600px){tr.miss td.n{display:none!important}}
