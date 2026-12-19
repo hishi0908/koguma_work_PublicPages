@@ -330,10 +330,11 @@
     const target = dfs.length ? dfs.reduce((s, x) => s + x, 0) / dfs.length : 0.4;
     const weight = c => Math.exp(-Math.pow(((c.df == null ? target : c.df) - target) / 0.12, 2));
     const order = list => list.map(c => ({ c: c, k: Math.random() * weight(c) })).sort((a, b) => b.k - a.k).map(x => x.c);
+    const ok = c => c.a && !B[c.b].off;
     const pools = [
-      C.filter(c => c.a && !doneN(c) && !S.printed[c.id]),
-      C.filter(c => c.a && !S.printed[c.id]),
-      C.filter(c => c.a),
+      C.filter(c => ok(c) && !doneN(c) && !S.printed[c.id]),
+      C.filter(c => ok(c) && !S.printed[c.id]),
+      C.filter(ok),
     ];
     const pick = [], used = new Set(), readMax = Math.ceil(n / 3);
     let reads = 0;
