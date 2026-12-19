@@ -5,7 +5,7 @@
   const esc = K.escapeHtml;
   const SCORE = { '○': 1, '△': 0.5, '×': 0 };
 
-  const S = { week: null, admin: null, pending: null, form: null };
+  const S = { week: null, admin: null, pending: null, form: null, bk: { view: 'owned', sort: 'no' } };
 
   function pct(x) { return x == null ? '—' : Math.round(x * 100) + '%'; }
 
@@ -354,6 +354,14 @@
   };
 
   function hasExtra() { return !!(S.admin.extra_label && 'extra_per_day' in S.admin.settings); }
+  function hasBooks() { return Array.isArray(S.admin.books) && S.admin.books.length > 0; }
+  const LV = ['often', 'normal', 'off'];
+  const LV_LABEL = { often: 'よく出す', normal: '出す', off: '出さない' };
+  function cleanLevels(o) {
+    const r = {};
+    Object.keys(o || {}).forEach(k => { if (o[k] === 'often' || o[k] === 'off') r[k] = o[k]; });
+    return r;
+  }
 
   function baseValues() {
     const s = S.admin.settings;
@@ -373,6 +381,7 @@
       v.extra_mode = s.extra_mode === 'replace' ? 'replace' : 'add';
       v.extra_stars = (s.extra_stars || [1]).map(Number);
     }
+    if (hasBooks()) v.book_levels = cleanLevels(s.book_levels);
     return v;
   }
 
@@ -380,6 +389,11 @@
     if (key === 'required_genres') return x.length === y.length && [...x].sort().join('|') === [...y].sort().join('|');
     if (key === 'extra_stars') return x.length === y.length && [...x].sort().join('|') === [...y].sort().join('|');
     if (key === 'extra_mode') return x === y;
+    if (key === 'book_levels') {
+      const a = cleanLevels(x), b = cleanLevels(y);
+      const ks = Object.keys(a);
+      return ks.length === Object.keys(b).length && ks.every(k => a[k] === b[k]);
+    }
     if (key === 'daily_mix') return ['weekday', 'weekend'].every(d => x[d].new === y[d].new && x[d].review === y[d].review);
     return Math.abs(Number(x) - Number(y)) < 1e-9;
   }
@@ -539,6 +553,87 @@
        <div class="f-row"><span class="lbl">★</span><div class="chips">${stars}</div><span class="sum" id="sum-xstar"></span></div>`);
   }
 
+  function bookRow(b) {
+    const base = baseValues().book_levels || {};
+    const cur = S.form.book_levels[String(b.no)] || 'normal';
+    const was = base[String(b.no)] || 'normal';
+    const cls = ['bk-row', b.owned ? '' : 'nown', cur === 'off' ? 'off' : '', cur === 'often' ? 'often' : '',
+      cur !== was ? 'changed' : ''].filter(Boolean).join(' ');
+    const head = `<div class="bk-head"><span class="bk-no">${b.no}</span><span class="bk-title">${esc(b.title)}</span>
+      ${b.weak ? '<span class="tag-weak">⚠ 苦手</span>' : ''}${b.owned ? '' : '<span class="tag-nown">未所持</span>'}</div>`;
+    const meta = `${esc(b.area)}・${esc(b.age)}`;
+    if (!b.owned) return `<div class="${cls}" data-no="${b.no}">${head}<div class="bk-sub">${meta}</div></div>`;
+    const shown = b.problems ? b.shown / b.problems : 0;
+    const mst = b.problems ? b.mastered / b.problems : 0;
+    const rate = b.n_recent ? `直近 ${pct(b.rate_recent)}（${b.n_recent}問）` : b.n_all ? `これまで ${pct(b.rate_all)}` : 'まだ記録なし';
+    const wp = b.weak_page_count
+      ? `<div class="bk-weak">苦手なページ（最後が △×）: ${b.weak_pages.map(p => 'p' + p).join(' ')}</div>` : '';
+    const seg = LV.map(l => `<label class="seg-i"><input type="radio" name="bk${b.no}" data-bk="${b.no}" value="${l}" ${cur === l ? 'checked' : ''}>
+      <span>${LV_LABEL[l]}</span></label>`).join('');
+    return `<div class="${cls}" data-no="${b.no}">${head}
+      <div class="bk-sub">${meta}・出した ${b.shown}/${b.problems}・習得 ${b.mastered}・${rate}</div>
+      <div class="bk-bar" role="img" aria-label="${esc(b.title)} 出した ${b.shown}/${b.problems}問 習得 ${b.mastered}問">
+        <div class="bk-shown" style="width:${(shown * 100).toFixed(1)}%"></div><div class="bk-mst" style="width:${(mst * 100).toFixed(1)}%"></div></div>
+      ${wp}<div class="seg" role="radiogroup" aria-label="${esc(b.title)}の出し方">${seg}</div></div>`;
+  }
+
+  function renderBooks() {
+    const el = $('sec-books');
+    const all = S.admin.books;
+    const owned = all.filter(b => b.owned);
+    const lv = S.form.book_levels;
+    const nOften = owned.filter(b => lv[String(b.no)] === 'often').length;
+    const nOff = owned.filter(b => lv[String(b.no)] === 'off').length;
+    let list = S.bk.view === 'owned' ? owned : S.bk.view === 'nown' ? all.filter(b => !b.owned) : all.slice();
+    const rk = b => (b.n_recent ? b.rate_recent : b.n_all ? b.rate_all : 9);
+    if (S.bk.sort === 'weak') list.sort((x, y) => (y.weak - x.weak) || (rk(x) - rk(y)) || (x.no - y.no));
+    else if (S.bk.sort === 'progress') list.sort((x, y) => (x.owned ? x.shown / (x.problems || 1) : 9) - (y.owned ? y.shown / (y.problems || 1) : 9) || (x.no - y.no));
+    else list.sort((x, y) => x.no - y.no);
+    const tab = (k, t, v) => `<label class="chip"><input type="radio" name="${k}" data-${k}="${v}" ${S.bk[k] === v ? 'checked' : ''}><span>${t}</span></label>`;
+    const pendBk = S.pending && S.pending.changes && 'book_levels' in S.pending.changes;
+    el.innerHTML = `
+      <h2>冊子（全${all.length}冊）</h2>
+      <p class="sub">冊子ごとに出し方を選べます。<b>よく出す</b> = 週に何日か +1問（同じジャンルの中でも選ばれやすい）、<b>出す</b> = いつもどおり、<b>出さない</b> = 問題に入れない。
+        保存すると<b>次の土曜の朝に作る問題集から</b>使われます。<br>
+        棒は進み具合（うすい色 = 1回でも出した問題、こい色 = 習得した問題）。<span class="tag-weak">⚠ 苦手</span> は直近4週間の正答率が低い冊子です。</p>
+      <div class="bk-kpi">手持ち <b>${owned.length}</b> / ${all.length}冊・よく出す <b>${nOften}</b>・出さない <b>${nOff}</b></div>
+      ${pendBk ? '<div class="pending-box"><b>冊子の出し方に反映待ちの変更があります</b>（次の土曜の朝から）</div>' : ''}
+      <div class="f-row"><span class="lbl">表示</span><div class="chips">${tab('view', '手持ち', 'owned')}${tab('view', '未所持', 'nown')}${tab('view', '全部', 'all')}</div></div>
+      <div class="f-row"><span class="lbl">並び</span><div class="chips">${tab('sort', '番号', 'no')}${tab('sort', '苦手な順', 'weak')}${tab('sort', '進んでいない順', 'progress')}</div></div>
+      <div class="bk-list">${list.map(bookRow).join('') || '<p class="sub">ありません</p>'}</div>
+      <div class="actions"><button class="primary" id="bk-save-btn">冊子の出し方を保存（次の土曜から）</button></div>
+      <div class="msg" id="bk-save-msg"></div>`;
+    el.querySelectorAll('input[data-view]').forEach(r => { r.onchange = () => { S.bk.view = r.dataset.view; renderBooks(); }; });
+    el.querySelectorAll('input[data-sort]').forEach(r => { r.onchange = () => { S.bk.sort = r.dataset.sort; renderBooks(); }; });
+    renderBooksBind();
+    $('bk-save-btn').onclick = () => save(diffChanges(S.form), null, 'bk');
+    updateMarks();
+  }
+
+  function renderBooksBind() {
+    const el = $('sec-books');
+    el.querySelectorAll('input[data-bk]').forEach(r => {
+      if (r.onchange) return;
+      r.onchange = () => {
+        if (!r.checked) return;
+        const k = r.dataset.bk;
+        if (r.value === 'normal') delete S.form.book_levels[k]; else S.form.book_levels[k] = r.value;
+        r.closest('.bk-row').outerHTML = bookRow(S.admin.books.find(b => String(b.no) === k));
+        renderBooksBind();
+        updateMarks();
+      };
+    });
+  }
+
+  function updateBookMarks() {
+    const el = $('sec-books');
+    if (!el || el.hidden || !S.form || !S.form.book_levels) return;
+    const owned = S.admin.books.filter(b => b.owned);
+    const lv = S.form.book_levels;
+    const k = el.querySelector('.bk-kpi');
+    if (k) k.innerHTML = `手持ち <b>${owned.length}</b> / ${S.admin.books.length}冊・よく出す <b>${owned.filter(b => lv[String(b.no)] === 'often').length}</b>・出さない <b>${owned.filter(b => lv[String(b.no)] === 'off').length}</b>`;
+  }
+
   function clamp(key, v) {
     const f = NUM_FIELDS[key];
     const r = Math.round(v / f.step) * f.step;
@@ -574,6 +669,8 @@
       if (xs) { xs.textContent = none ? '1つ以上えらんでください' : ''; xs.classList.toggle('bad', none); }
     }
     $('save-btn').disabled = !ok;
+    if ($('bk-save-btn')) $('bk-save-btn').disabled = !ok || !('book_levels' in ch);
+    updateBookMarks();
   }
 
   function fmtTime(isoStr) {
@@ -581,9 +678,10 @@
     return m ? `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}` : String(isoStr || '');
   }
 
-  async function save(changes, okText) {
-    const msg = $('save-msg');
-    const btn = $('save-btn');
+  async function save(changes, okText, where) {
+    const pre = where === 'bk' ? 'bk-' : '';
+    const msg = $(pre + 'save-msg');
+    const btn = $(pre + 'save-btn');
     btn.disabled = true;
     msg.className = 'msg';
     msg.textContent = '保存中…';
@@ -593,7 +691,8 @@
       S.pending = r.pending;
       S.form = null;
       renderSettings();
-      const m = $('save-msg');
+      if (hasBooks()) renderBooks();
+      const m = $(pre + 'save-msg');
       m.className = 'msg ok';
       m.textContent = okText || (r.pending ? '保存しました。次の土曜の朝の問題作成から使われます' : '変更はありませんでした');
     } catch (e) {
@@ -609,6 +708,7 @@
       <section class="sec" id="sec-print"><h2>印刷</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-weeks"><h2>成長の推移</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-units"><h2>単元ごとのでき</h2><p class="sub">読み込み中…</p></section>
+      <section class="sec" id="sec-books" hidden><h2>冊子</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-settings"><h2>問題の出し方</h2><p class="sub">読み込み中…</p></section>`;
   }
 
@@ -637,6 +737,7 @@
     renderWeeks();
     renderUnits();
     renderSettings();
+    if (hasBooks()) { $('sec-books').hidden = false; renderBooks(); }
   }
 
   function renderThisWeekSafe() {
