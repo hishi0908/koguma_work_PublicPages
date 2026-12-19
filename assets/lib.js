@@ -501,6 +501,12 @@
     if (b.dataset.a === 'rm') S.items = S.items.filter(x => x !== id); else S.ans[id] = !ansOn(id);
     renderSet();
   });
+  $('#set').addEventListener('wheel', e => {
+    const el = e.currentTarget;
+    if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 30 : 1);
+  }, { passive: false });
   $('#more').onclick = () => { shown += 60; renderGrid(); };
   $('#f-lv').onchange = e => { F.lv = e.target.value; shown = 60; renderGrid(); };
   $('#f-q').oninput = e => { F.q = e.target.value; shown = 60; renderGrid(); };
