@@ -9,13 +9,13 @@
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" href="assets/icon-180.png">
 <title></title>
-<link rel="stylesheet" href="assets/lib.css?v=202612190838">
+<link rel="stylesheet" href="assets/lib.css?v=202612191145">
 </head>
 <body>
 <header>
   <h1 id="ttl"></h1>
   <nav role="tablist">
-    <button role="tab" id="t-build" aria-selected="true">えらぶ</button>
+    <button role="tab" id="t-build" aria-selected="true">選ぶ</button>
     <button role="tab" id="t-list" aria-selected="false">教材の一覧</button>
   </nav>
 </header>
@@ -32,26 +32,26 @@
         <div class="chips" id="f-pub"></div>
         <div class="chips" id="f-area"></div>
         <select id="f-lv" aria-label="難しさ"></select>
-        <input type="search" id="f-q" placeholder="ことばで探す（例: シーソー）">
-        <label class="tg"><input type="checkbox" id="f-ans">こたえあり</label>
-        <label class="tg"><input type="checkbox" id="f-new">まだやっていない</label>
+        <input type="search" id="f-q" placeholder="言葉で探す（例: シーソー）">
+        <label class="tg"><input type="checkbox" id="f-ans">答えあり</label>
+        <label class="tg"><input type="checkbox" id="f-new">未実施</label>
       </div>
       <details id="bk" open>
         <summary><b>教材</b><span id="bk-n"></span></summary>
-        <div class="bk-acts"><button id="bk-all" class="ghost">ぜんぶ</button><button id="bk-none" class="ghost">ぜんぶ外す</button></div>
+        <div class="bk-acts"><button id="bk-all" class="ghost">全部</button><button id="bk-none" class="ghost">全部外す</button></div>
         <div id="books"></div>
       </details>
     </aside>
     <div id="left">
       <div class="quick">
         <div class="q-row">
-          <b>おまかせ</b>
+          <b>お任せ</b>
           <div class="seg" role="radiogroup" aria-label="枚数">
             <label><input type="radio" name="qn" value="3">3枚</label>
             <label><input type="radio" name="qn" value="6" checked>6枚</label>
             <label><input type="radio" name="qn" value="10">10枚</label>
           </div>
-          <button id="auto" class="prim">選びなおす</button>
+          <button id="auto" class="prim">選び直す</button>
         </div>
         <p class="q-note" id="q-note"></p>
       </div>
@@ -62,22 +62,22 @@
     <div id="split" role="separator" aria-orientation="vertical" aria-label="幅を変える" tabindex="0" title="ドラッグで幅を変えられます（ダブルクリックで半分に戻ります）"></div>
     <div id="view">
       <div class="vbar"><div id="vtitle"></div></div>
-      <div class="vwrap"><div class="vimg" id="vbox"><img id="vimg" alt=""><img id="vans" alt="こたえ" hidden></div>
+      <div class="vwrap"><div class="vimg" id="vbox"><img id="vimg" alt=""><img id="vans" alt="答え" hidden></div>
         <button class="nav" id="prev" aria-label="前のページ">‹</button><button class="nav" id="next" aria-label="次のページ">›</button></div>
       <div class="vinfo"><div id="vmeta"></div>
-        <div class="vact"><button id="vansb" class="ghost">こたえを見る</button><button id="vadd" class="prim">セットに入れる</button></div></div>
+        <div class="vact"><button id="vansb" class="ghost">答えを見る</button><button id="vadd" class="prim">セットに入れる</button></div></div>
     </div>
     <div id="bottom">
-      <div class="bh"><h2>きょうのセット</h2><div class="date"><input type="date" id="day" aria-label="日付"><span id="dayw"></span></div><div class="sum" id="sum"></div></div>
+      <div class="bh"><h2>今日のセット</h2><div class="date"><input type="date" id="day" aria-label="日付"><span id="dayw"></span></div><div class="sum" id="sum"></div></div>
       <ol id="set"></ol>
       <div class="bopts">
-        <div class="seg" role="radiogroup" aria-label="こたえ"><span class="sl">こたえ</span>
-          <label><input type="radio" name="am" value="on" checked>つける</label>
-          <label><input type="radio" name="am" value="off">つけない</label></div>
+        <div class="seg" role="radiogroup" aria-label="答え"><span class="sl">答え</span>
+          <label><input type="radio" name="am" value="on" checked>付ける</label>
+          <label><input type="radio" name="am" value="off">付けない</label></div>
         <div class="seg" id="ra-seg" role="radiogroup" aria-label="読み上げ文"><span class="sl">読み上げ文</span>
-          <label><input type="radio" name="ra" value="on" checked>つける</label>
-          <label><input type="radio" name="ra" value="off">なし</label></div>
-        <div class="subb"><button id="clear">ぜんぶ外す</button></div>
+          <label><input type="radio" name="ra" value="on" checked>付ける</label>
+          <label><input type="radio" name="ra" value="off">無し</label></div>
+        <div class="subb"><button id="clear">全部外す</button></div>
         <button class="go" id="go">印刷する</button>
       </div>
     </div>
@@ -86,17 +86,17 @@
 </main>
 <div id="done" class="dlg" role="dialog" aria-modal="true" aria-labelledby="done-t" hidden>
   <div class="dlg-box">
-    <h2 id="done-t">プリントができました</h2>
+    <h2 id="done-t">プリントが出来ました</h2>
     <p id="done-s"></p>
     <button id="d-print" class="go">印刷する</button>
-    <div class="dlg-row"><button id="d-save" class="ghost">PDFを保存</button><button id="d-close" class="ghost">とじる</button></div>
+    <div class="dlg-row"><button id="d-save" class="ghost">PDFを保存</button><button id="d-close" class="ghost">閉じる</button></div>
   </div>
 </div>
 <div id="busy" class="dlg" role="status" hidden><div class="dlg-box"><p id="busy-t">準備しています…</p><div class="ld-bar"><i id="busy-bar"></i></div></div></div>
 <iframe id="pframe" title="印刷" hidden></iframe>
-<script src="assets/common.js?v=202612190838"></script>
+<script src="assets/common.js?v=202612191145"></script>
 <script src="assets/vendor/sortable/Sortable.min.js"></script>
 <script src="assets/vendor/pdf-lib/pdf-lib.min.js"></script>
-<script src="assets/lib.js?v=202612190838"></script>
+<script src="assets/lib.js?v=202612191145"></script>
 </body>
 </html>

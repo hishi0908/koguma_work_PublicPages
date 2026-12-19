@@ -13,7 +13,7 @@
   sessionStorage.removeItem('ps1_rl');
   const $ = s => document.querySelector(s);
   const esc = A.escapeHtml;
-  const TITLE = 'きょうのプリント';
+  const TITLE = '今日のプリント';
   document.title = TITLE;
   $('#ttl').textContent = TITLE;
   const appTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
@@ -179,8 +179,8 @@
     CAT = JSON.parse(new TextDecoder().decode(await fetchWhole(lst.catalog)));
     const cached = await cget(CAT.thumbs + '/all');
     const mb = ((LIB.files[CAT.thumbs] || 0) / 1e6).toFixed(1);
-    progress('ページの絵を読み込み中…', 0.12, cached ? '' : `はじめて開いたときだけ時間がかかります（約${mb}MB。次からはすぐに開きます）`);
-    const tb = await fetchWhole(CAT.thumbs, f => progress('ページの絵を読み込み中… ' + Math.round(f * 100) + '%', 0.12 + 0.86 * f, `はじめて開いたときだけ時間がかかります（約${mb}MB。次からはすぐに開きます）`));
+    progress('ページの絵を読み込み中…', 0.12, cached ? '' : `初めて開いた時だけ時間がかかります（約${mb}MB。次からはすぐに開きます）`);
+    const tb = await fetchWhole(CAT.thumbs, f => progress('ページの絵を読み込み中… ' + Math.round(f * 100) + '%', 0.12 + 0.86 * f, `初めて開いた時だけ時間がかかります（約${mb}MB。次からはすぐに開きます）`));
     thumbBlob = new Blob([tb]);
     cclean(new Set([lst.catalog, CAT.thumbs].concat(CAT.books.map(b => b.file))));
     setup();
@@ -256,6 +256,7 @@
 
   function setup() {
     B = CAT.books; P = CAT.pubs;
+    for (const l of CAT.levels) l.label = String(l.label).replace('やさしめ', '易しめ').replace('中くらい', '普通');
     LV = Object.fromEntries(CAT.levels.map(l => [l.key, l]));
     C = CAT.items.slice().sort((a, b) => a.b - b.b || a.n - b.n);
     byId = Object.fromEntries(C.map(c => [c.id, c]));
@@ -303,12 +304,12 @@
     for (const c of C) cnt[c.b]++;
     const idx = B.map((b, i) => i).filter(i => F.pub < 0 || B[i].pub === F.pub);
     const on = idx.filter(i => F.books.has(i)).length;
-    $('#bk-n').textContent = on === idx.length ? `ぜんぶ（${idx.length}冊）` : `${on} / ${idx.length}冊`;
+    $('#bk-n').textContent = on === idx.length ? `全部（${idx.length}冊）` : `${on} / ${idx.length}冊`;
     let html = '', lastPub = null;
     for (const i of idx) {
       const b = B[i];
       if (b.pub !== lastPub) { html += `<div class="bk-pub">${esc((P[b.pub] || {}).name || '')}</div>`; lastPub = b.pub; }
-      html += `<div class="bk-row"><label><input type="checkbox" data-i="${i}"${F.books.has(i) ? ' checked' : ''}><span>${esc((b.no != null ? b.no + ' ' : '') + b.title)}</span><small>${cnt[i]}</small></label><button class="only" data-i="${i}" title="この教材だけ">だけ</button></div>`;
+      html += `<div class="bk-row"><label><input type="checkbox" data-i="${i}"${F.books.has(i) ? ' checked' : ''}><span>${esc((b.no != null ? b.no + ' ' : '') + b.title)}</span><small>${cnt[i]}</small></label><button class="only" data-i="${i}" title="この教材だけ">これだけ</button></div>`;
     }
     $('#books').innerHTML = html;
   }
@@ -343,8 +344,8 @@
   function badges(c, full) {
     const d = doneN(c), o = okN(c);
     return `<span class="b p${B[c.b].pub}">${esc(lvShort(c))}</span>${full ? `<span class="b">${esc(c.ar)}</span>` : ''}<span class="b">${esc(c.gn)}</span>` +
-      (c.a ? '' : '<span class="b">こたえなし</span>') +
-      (full ? (d ? `<span class="b ok">やった ${d}回・○${o}</span>` : '<span class="b">まだやっていない</span>') : (o ? `<span class="b ok">○${o}</span>` : '')) +
+      (c.a ? '' : '<span class="b">答えなし</span>') +
+      (full ? (d ? '<span class="b ok">実施済み</span>' : '<span class="b">未実施</span>') : '') +
       (c.co ? '<span class="b">カラー</span>' : '') +
       (S.printed[c.id] ? `<span class="b">印刷 ${esc(A.mmdd(S.printed[c.id]))}</span>` : '');
   }
@@ -353,8 +354,7 @@
     return `<div class="pc${inSet ? ' in' : ''}${c.id === cur ? ' cur' : ''}" tabindex="0" data-id="${esc(c.id)}" title="${esc(c.rd)}">
       <img src="${thumb(c)}" alt="" loading="lazy">
       <button class="add" aria-label="セットに入れる">${inSet ? '✓' : '+'}</button>
-      <div class="nm">${esc(short(c))}</div>
-      <div class="mt">${badges(c, false)}</div></div>`;
+      <div class="nm" title="${esc(short(c) + '　' + lvShort(c))}"><span>${esc(short(c).replace(/ (p|問)\d+$/, ''))}</span><em>${esc((short(c).match(/(p|問)\d+$/) || [''])[0])}</em><i class="lv p${B[c.b].pub}">${esc(lvShort(c).slice(0, 2))}</i></div></div>`;
   }
   function renderGrid() {
     const list = filtered();
@@ -375,13 +375,13 @@
       const c = byId[id];
       return `<li class="sc${id === cur ? ' cur' : ''}" data-id="${esc(id)}" title="${esc(c.gn)}・${esc(lvShort(c))}"><span class="no">${i + 1}</span><img src="${thumb(c)}" alt="">
         <span class="nm">${esc(short(c))}</span>
-        <span class="ac"><button class="ib ${c.a ? (ansOn(id) ? 'on' : 'off') : ''}" data-a="ans" ${c.a ? '' : 'disabled'} aria-label="こたえ">こたえ</button><button class="ib" data-a="rm" aria-label="外す">✕</button></span></li>`;
+        <span class="ac"><button class="ib ${c.a ? (ansOn(id) ? 'on' : 'off') : ''}" data-a="ans" ${c.a ? '' : 'disabled'} aria-label="答え">答え</button><button class="ib" data-a="rm" aria-label="外す">✕</button></span></li>`;
     }).join('');
     const pl = plan();
     const hasRead = S.items.some(id => pubOf(byId[id]).read);
     $('#ra-seg').hidden = !hasRead;
     const readSheet = pl.reads.length ? 1 : 0;
-    $('#sum').innerHTML = `<b>${S.items.length}</b>ページ ＋ こたえ ${pl.ansSheets}枚${readSheet ? ' ＋ 読み上げ文' : ''}<br><small>（A4で${readSheet ? '約' : ''} ${pl.probPages + pl.ansSheets + readSheet}枚）</small>`;
+    $('#sum').innerHTML = `<b>${S.items.length}</b>ページ ＋ 答え ${pl.ansSheets}枚${readSheet ? ' ＋ 読み上げ文' : ''}<br><small>（A4で${readSheet ? '約' : ''} ${pl.probPages + pl.ansSheets + readSheet}枚）</small>`;
     for (const el of document.querySelectorAll('#grid .pc')) {
       const on = S.items.includes(el.dataset.id);
       el.classList.toggle('in', on);
@@ -392,7 +392,7 @@
     save();
   }
   function add(id, at) {
-    if (S.items.includes(id)) return A.toast('もうセットに入っています', '', 2500);
+    if (S.items.includes(id)) return A.toast('既にセットに入っています', '', 2500);
     if (at == null) S.items.push(id); else S.items.splice(at, 0, id);
     renderSet();
   }
@@ -431,9 +431,9 @@
     }
     S.items = pick;
     S.ans = {};
-    if (!quiet) A.toast('まだやっていないページから選びなおしました', 'ok', 3000);
+    if (!quiet) A.toast('未実施のページから選び直しました', 'ok', 3000);
   }
-  $('.quick').title = 'まだやっていないページから、いまの力に近い難しさで、ジャンルが重ならないように選びます。そのまま「印刷する」を押せば印刷できます。';
+  $('.quick').title = '未実施のページから、今の力に近い難しさで、ジャンルが重ならないように選びます。そのまま「印刷する」を押せば印刷できます。';
   $('#auto').onclick = () => { autoPick(Number(document.querySelector('[name=qn]:checked').value)); renderSet(); renderGrid(); show(S.items[0]); };
   for (const r of document.querySelectorAll('[name=qn]')) r.onchange = () => $('#auto').click();
 
@@ -598,7 +598,7 @@
     const no = id => S.items.indexOf(id) + 1;
     for (let s = 0; s < pl.ans.length; s += PER_ANS_SHEET) {
       const ids = pl.ans.slice(s, s + PER_ANS_SHEET), [c, g] = canvasA4(), m = 10 * MM;
-      const top = sheetHeader(g, c, `こたえ　${day}`), cw = c.width - 2 * m, gap = 4 * MM;
+      const top = sheetHeader(g, c, `答え　${day}`), cw = c.width - 2 * m, gap = 4 * MM;
       const ch = (c.height - top - m - gap * (PER_ANS_SHEET - 1)) / PER_ANS_SHEET;
       for (const [k, id] of ids.entries()) {
         const x = m, y = top + k * (ch + gap);
@@ -653,7 +653,7 @@
       if (last && last.url) URL.revokeObjectURL(last.url);
       last = { blob: r.blob, url: URL.createObjectURL(r.blob), name: `プリント_${$('#day').value || todayIso()}.pdf`, ids: S.items.slice() };
       const parts = [`問題 ${r.pl.probPages}枚`];
-      if (r.pl.ansSheets) parts.push(`こたえ ${r.pl.ansSheets}枚`);
+      if (r.pl.ansSheets) parts.push(`答え ${r.pl.ansSheets}枚`);
       if (r.pl.reads.length) parts.push('読み上げ文');
       $('#done-s').textContent = `A4 で ${r.pages}枚（${parts.join('・')}）`;
       $('#busy').hidden = true;
@@ -714,26 +714,26 @@
     const miss = CAT.missing || [];
     const missRow = m => `<tr class="miss"><td data-l="教材"><b>${esc(m.no + ' ' + m.title)}</b><span class="mtag">未所持</span></td>
         <td data-l="分野">${esc(m.area || '')}</td><td data-l="ジャンル"></td><td data-l="対象">${esc(m.age || '')}</td>
-        <td class="n" data-l="ページ">—</td><td class="n" data-l="こたえ">—</td><td class="n" data-l="やった">—</td></tr>`;
+        <td class="n" data-l="ページ">—</td><td class="n" data-l="答え">—</td><td class="n" data-l="実施">—</td></tr>`;
     const sec = pi => {
       const rs = rows.filter(r => r.b.pub === pi);
       if (!rs.length) return '';
       const ms = pi === 0 ? miss : [];
       const all = rs.map(r => ({ no: r.b.no, r })).concat(ms.map(m => ({ no: m.no, m })));
       if (ms.length) all.sort((x, y) => (x.no || 0) - (y.no || 0));
-      const head = `<tr class="pub"><td colspan="7">${esc(P[pi].name)}（${rs.length}冊・${rs.reduce((s, r) => s + r.n, 0)}ページ${ms.length ? `。全${rs.length + ms.length}冊のうち、まだない本 ${ms.length}冊` : ''}）</td></tr>`;
+      const head = `<tr class="pub"><td colspan="7">${esc(P[pi].name)}（${rs.length}冊・${rs.reduce((s, r) => s + r.n, 0)}ページ${ms.length ? `。全${rs.length + ms.length}冊のうち、未所持 ${ms.length}冊` : ''}）</td></tr>`;
       return head + all.map(x => x.m ? missRow(x.m) : rowOf(x.r)).join('');
     };
     const rowOf = r => `<tr>
         <td data-l="教材"><b>${esc((r.b.no != null ? r.b.no + ' ' : '') + r.b.title)}</b></td><td data-l="分野">${esc([...r.areas].join('・'))}</td>
         <td data-l="ジャンル">${esc([...r.genres].slice(0, 4).join('・'))}${r.genres.size > 4 ? ' ほか' : ''}</td>
         <td data-l="対象">${esc(r.b.age)}</td><td class="n" data-l="ページ">${r.n}</td>
-        <td class="n" data-l="こたえ">${r.a === r.n ? 'ぜんぶ' : r.a ? r.a + '/' + r.n : 'なし'}</td>
-        <td class="n" data-l="やった">${r.done}/${r.n}<span class="bar"><i style="width:${Math.round(r.done / r.n * 100)}%"></i></span></td></tr>`;
-    $('#list').innerHTML = `<h2>教材は ${rows.length}冊・${C.length}ページ。こたえ付きは ${tot('a')}ページ</h2>
-      <p class="note">「やった」は、毎週の問題集で1回以上出たページの数です。</p>
-      <div class="kpi">${P.map((p, i) => `<div><b>${rows.filter(r => r.b.pub === i).length}冊</b>${esc(p.name)}</div>`).join('')}${miss.length ? `<div class="kmiss"><b>${miss.length}冊</b>まだない本</div>` : ''}<div><b>${tot('done')}</b>やったページ</div><div><b>${C.length - tot('done')}</b>まだのページ</div></div>
-      <div class="scroll"><table class="stack"><thead><tr><th>教材</th><th>分野</th><th>ジャンル</th><th>対象</th><th>ページ</th><th>こたえ</th><th>やった</th></tr></thead><tbody>${P.map((p, i) => sec(i)).join('')}</tbody></table></div>`;
+        <td class="n" data-l="答え">${r.a === r.n ? '全部' : r.a ? r.a + '/' + r.n : '無し'}</td>
+        <td class="n" data-l="実施">${r.done}/${r.n}<span class="bar"><i style="width:${Math.round(r.done / r.n * 100)}%"></i></span></td></tr>`;
+    $('#list').innerHTML = `<h2>教材は ${rows.length}冊・${C.length}ページ。答え付きは ${tot('a')}ページ</h2>
+      <p class="note">「実施」は、毎週の問題集で1回以上出たページの数です。</p>
+      <div class="kpi">${P.map((p, i) => `<div><b>${rows.filter(r => r.b.pub === i).length}冊</b>${esc(p.name)}</div>`).join('')}${miss.length ? `<div class="kmiss"><b>${miss.length}冊</b>未所持</div>` : ''}<div><b>${tot('done')}</b>実施済みページ</div><div><b>${C.length - tot('done')}</b>未実施のページ</div></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>教材</th><th>分野</th><th>ジャンル</th><th>対象</th><th>ページ</th><th>答え</th><th>実施</th></tr></thead><tbody>${P.map((p, i) => sec(i)).join('')}</tbody></table></div>`;
   }
 
   function tab(t) {
