@@ -186,6 +186,42 @@
     });
   }
   $('#ld-retry').onclick = start;
+
+  const SPLIT = 'ps1_split', bd = $('#build'), sp = $('#split');
+  function setSplit(f) {
+    f = Math.min(0.8, Math.max(0.2, f || 0.5));
+    bd.style.setProperty('--lw', (f * 100).toFixed(1) + '%');
+    return f;
+  }
+  let split = setSplit(parseFloat(localStorage.getItem(SPLIT)));
+  sp.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    sp.setPointerCapture(e.pointerId);
+    sp.classList.add('on');
+    const box = bd.getBoundingClientRect();
+    const mv = ev => { split = setSplit((ev.clientX - box.left) / box.width); };
+    const up = () => {
+      sp.removeEventListener('pointermove', mv);
+      sp.removeEventListener('pointerup', up);
+      sp.removeEventListener('pointercancel', up);
+      sp.classList.remove('on');
+      try { localStorage.setItem(SPLIT, String(split)); } catch (err) { }
+    };
+    sp.addEventListener('pointermove', mv);
+    sp.addEventListener('pointerup', up);
+    sp.addEventListener('pointercancel', up);
+  });
+  sp.addEventListener('dblclick', () => {
+    split = setSplit(0.5);
+    try { localStorage.removeItem(SPLIT); } catch (err) { }
+  });
+  sp.addEventListener('keydown', e => {
+    const d = e.key === 'ArrowLeft' ? -0.05 : e.key === 'ArrowRight' ? 0.05 : 0;
+    if (!d) return;
+    e.preventDefault();
+    split = setSplit(split + d);
+    try { localStorage.setItem(SPLIT, String(split)); } catch (err) { }
+  });
   start();
 
   const hist = c => HIST[c.hk] || [];
@@ -507,12 +543,12 @@
         const img = c.pt === 'png' ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
         const land = img.width > img.height, W = land ? 842 : 595, H = land ? 595 : 842;
         const page = pdf.addPage([W, H]);
-        const m = 4 * PT, top = 6 * PT;
+        const m = 10 * PT, top = 14 * PT;
         const r = Math.min((W - 2 * m) / img.width, (H - m - top) / img.height), dw = img.width * r, dh = img.height * r;
         page.drawImage(img, { x: (W - dw) / 2, y: m + (H - m - top - dh) / 2, width: dw, height: dh });
         const lab = await labelPng(`${i + 1}. ${short(c)}${h.p.length > 1 ? `（${j + 1}/${h.p.length}）` : ''}　${day}`);
         const li = await pdf.embedPng(lab.bytes), lh = 3.6 * PT, lw = lab.w * lh / lab.h;
-        page.drawImage(li, { x: W - m - lw, y: H - lh - 1.2 * PT, width: lw, height: lh });
+        page.drawImage(li, { x: W - m - lw, y: H - lh - 7 * PT, width: lw, height: lh });
         tick();
       }
     }
