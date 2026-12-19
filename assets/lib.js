@@ -354,7 +354,7 @@
     return `<div class="pc${inSet ? ' in' : ''}${c.id === cur ? ' cur' : ''}" tabindex="0" data-id="${esc(c.id)}" title="${esc(c.rd)}">
       <img src="${thumb(c)}" alt="" loading="lazy">
       <button class="add" aria-label="セットに入れる">${inSet ? '✓' : '+'}</button>
-      <div class="nm" title="${esc(short(c) + '　' + lvShort(c))}"><span>${esc(short(c).replace(/ (p|問)\d+$/, ''))}</span><em>${esc((short(c).match(/(p|問)\d+$/) || [''])[0])}</em><i class="lv p${B[c.b].pub}">${esc(lvShort(c).slice(0, 2))}</i></div></div>`;
+      <div class="nm" title="${esc(short(c) + '　' + lvShort(c))}"><span>${esc(short(c).replace(/ (p|問)\d+$/, ''))}</span><div class="pg"><em>${esc((short(c).match(/(p|問)\d+$/) || [''])[0])}</em><i class="lv p${B[c.b].pub}">${esc(lvShort(c).slice(0, 2))}</i></div></div></div>`;
   }
   function renderGrid() {
     const list = filtered();
