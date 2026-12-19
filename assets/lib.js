@@ -49,7 +49,13 @@
     return u;
   }
   async function call(action, params, ms) {
-    const r = await A.get(action, params, ms);
+    let r;
+    for (let k = 0; ; k++) {
+      try { r = await A.get(action, params, ms); break; } catch (e) {
+        if (k >= 3) throw e;
+        await new Promise(ok => setTimeout(ok, 1500 * (k + 1)));
+      }
+    }
     if (!r || !r.ok) throw new Error(A.errorText(r && r.error));
     return r;
   }
@@ -174,7 +180,8 @@
 
   function start() {
     boot().catch(e => {
-      progress('読み込めませんでした', 0, String(e && e.message || e));
+      const at = ($('#ld-msg').textContent || '').replace(/[…\s\d%]+$/, '');
+      progress('読み込めませんでした', 0, String(e && e.message || e) + (at ? '（' + at + '）' : ''));
       $('#ld-retry').hidden = false;
     });
   }
