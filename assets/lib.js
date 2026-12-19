@@ -395,7 +395,7 @@
     S.ans = {};
     if (!quiet) A.toast('まだやっていないページから選びなおしました', 'ok', 3000);
   }
-  $('#q-note').textContent = 'まだやっていないページから、いまの力に近い難しさで、ジャンルが重ならないように選びます。そのまま「印刷する」を押せば印刷できます。';
+  $('.quick').title = 'まだやっていないページから、いまの力に近い難しさで、ジャンルが重ならないように選びます。そのまま「印刷する」を押せば印刷できます。';
   $('#auto').onclick = () => { autoPick(Number(document.querySelector('[name=qn]:checked').value)); renderSet(); renderGrid(); show(S.items[0]); };
   for (const r of document.querySelectorAll('[name=qn]')) r.onchange = () => $('#auto').click();
 
