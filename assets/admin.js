@@ -5,7 +5,7 @@
   const esc = K.escapeHtml;
   const SCORE = { '○': 1, '△': 0.5, '×': 0 };
 
-  const S = { week: null, admin: null, pending: null, form: null };
+  const S = { week: null, admin: null, pending: null, form: null, bk: { view: 'owned', sort: 'no' } };
 
   function pct(x) { return x == null ? '—' : Math.round(x * 100) + '%'; }
 
@@ -321,18 +321,19 @@
     const recent = units.filter(u => u.n_recent > 0);
     const old = units.filter(u => !u.n_recent);
     const tag = u => (weakThis.has(u.unit) || weakNextSet.has(u.unit)) ? '<span class="tag-weak">⚠ 苦手</span>' : '';
+    const mst = u => (u.problems ? `・習得 ${u.mastered || 0}/${u.problems}` : '');
     const row = u => meterRow(
-      `${esc(u.unit)}${tag(u)}<small>${u.age}・直近 ${u.n_recent}問</small>`,
+      `${esc(u.unit)}${tag(u)}<small>${u.age}・直近 ${u.n_recent}問${mst(u)}</small>`,
       u.rate_recent, pct(u.rate_recent), { aria: `${u.unit} 正答率 ${pct(u.rate_recent)}` });
     const rowOld = u => meterRow(
-      `${esc(u.unit)}<small>${u.age}・前回 ${K.mmdd(u.last_date)}・全部で ${u.n_all}問</small>`,
+      `${esc(u.unit)}<small>${u.age}・前回 ${K.mmdd(u.last_date)}・全部で ${u.n_all}問${mst(u)}</small>`,
       u.rate_all, pct(u.rate_all), { aria: `${u.unit} これまでの正答率 ${pct(u.rate_all)}` });
     const weakText = weakNext.length
       ? weakNext.map(w => `${esc(w.unit)}（${w.rate_pct}%・${w.n}問）`).join('、')
       : 'なし';
     el.innerHTML = `
       <h2>単元ごとのでき（直近4週間）</h2>
-      <p class="sub">正答率の低い順。<span class="tag-weak">⚠ 苦手</span> は、多めに出している（または次の週に多めに出す）単元です。</p>
+      <p class="sub">正答率の低い順。<span class="tag-weak">⚠ 苦手</span> は、多めに出している（または次の週に多めに出す）単元です。${a.mastery_text ? `<br>習得 = 習得した問題の数／問題の数（${esc(a.mastery_text)}。習得した問題は復習に出ません）。` : ''}</p>
       <div class="weak-line">次の週に多めに出す予定の苦手な単元: ${weakText}</div>
       <div class="meters">${recent.map(row).join('') || '<div class="m-name">直近4週間の記録がありません</div><div></div><div></div>'}</div>
       ${old.length ? `<details class="more"><summary>最近やっていない単元（${old.length}）</summary><div class="meters">${old.map(rowOld).join('')}</div></details>` : ''}`;
@@ -349,12 +350,23 @@
     'mix.weekday.review':{ min: 0, max: 30, step: 1, digits: 0 },
     'mix.weekend.new':   { min: 0, max: 30, step: 1, digits: 0 },
     'mix.weekend.review':{ min: 0, max: 30, step: 1, digits: 0 },
+    extra_per_day:       { min: 0, max: 5, step: 1, digits: 0 },
   };
+
+  function hasExtra() { return !!(S.admin.extra_label && 'extra_per_day' in S.admin.settings); }
+  function hasBooks() { return Array.isArray(S.admin.books) && S.admin.books.length > 0; }
+  const LV = ['often', 'normal', 'off'];
+  const LV_LABEL = { often: 'よく出す', normal: '出す', off: '出さない' };
+  function cleanLevels(o) {
+    const r = {};
+    Object.keys(o || {}).forEach(k => { if (o[k] === 'often' || o[k] === 'off') r[k] = o[k]; });
+    return r;
+  }
 
   function baseValues() {
     const s = S.admin.settings;
     const next = (S.admin.targets || [])[1];
-    return {
+    const v = {
       target_difficulty: next ? Number(next.target) : Number(s.difficulty.base),
       weekly_increase: Number(s.weekly_increase || 0),
       daily_mix: JSON.parse(JSON.stringify(s.daily_mix)),
@@ -364,10 +376,24 @@
       weak_extra_per_week: s.weak_extra_per_week,
       review_min_gap_days: s.review_min_gap_days,
     };
+    if (hasExtra()) {
+      v.extra_per_day = Number(s.extra_per_day) || 0;
+      v.extra_mode = s.extra_mode === 'replace' ? 'replace' : 'add';
+      v.extra_stars = (s.extra_stars || [1]).map(Number);
+    }
+    if (hasBooks()) v.book_levels = cleanLevels(s.book_levels);
+    return v;
   }
 
   function same(key, x, y) {
     if (key === 'required_genres') return x.length === y.length && [...x].sort().join('|') === [...y].sort().join('|');
+    if (key === 'extra_stars') return x.length === y.length && [...x].sort().join('|') === [...y].sort().join('|');
+    if (key === 'extra_mode') return x === y;
+    if (key === 'book_levels') {
+      const a = cleanLevels(x), b = cleanLevels(y);
+      const ks = Object.keys(a);
+      return ks.length === Object.keys(b).length && ks.every(k => a[k] === b[k]);
+    }
     if (key === 'daily_mix') return ['weekday', 'weekend'].every(d => x[d].new === y[d].new && x[d].review === y[d].review);
     return Math.abs(Number(x) - Number(y)) < 1e-9;
   }
@@ -452,6 +478,7 @@
       ${fieldHtml('review_min_gap_days', '復習に出すまでの日数',
         '前に出してからこの日数がたつまで、同じ問題は復習に出しません。',
         `<div class="f-row">${stepper('review_min_gap_days')}<span class="sum">日</span></div>`)}
+      ${hasExtra() ? extraHtml() : ''}
       <div class="actions">
         <button class="primary" id="save-btn">保存する（次の土曜から）</button>
         ${pend ? '<button class="ghost" id="cancel-btn">反映待ちの変更をやめる</button>' : ''}
@@ -485,12 +512,126 @@
         updateMarks();
       };
     });
+    el.querySelectorAll('input[data-xmode]').forEach(rb => {
+      rb.onchange = () => { if (rb.checked) { S.form.extra_mode = rb.dataset.xmode; updateMarks(); } };
+    });
+    el.querySelectorAll('input[data-xstar]').forEach(cb => {
+      cb.onchange = () => {
+        const n = Number(cb.dataset.xstar);
+        S.form.extra_stars = S.form.extra_stars.filter(x => x !== n);
+        if (cb.checked) S.form.extra_stars.push(n);
+        S.form.extra_stars.sort();
+        updateMarks();
+      };
+    });
     $('save-btn').onclick = () => save(diffChanges(S.form));
     if ($('cancel-btn')) $('cancel-btn').onclick = () => {
       S.form = baseValues();
       save({}, '反映待ちの変更をやめました');
     };
     updateMarks();
+  }
+
+  function extraHtml() {
+    const a = S.admin;
+    const name = esc(a.extra_label);
+    const pool = a.extra_pool || {};
+    const stars = [1, 2, 3].map(n => {
+      const p = pool[String(n)];
+      const cnt = p ? `（${p.problems}問${p.mastered ? `・習得 ${p.mastered}` : ''}）` : '';
+      return `<label class="chip"><input type="checkbox" data-xstar="${n}" ${S.form.extra_stars.includes(n) ? 'checked' : ''}>
+        <span>${'★'.repeat(n)}${cnt}</span></label>`;
+    }).join('');
+    const modes = [['add', 'いつもの枚数に足す'], ['replace', 'いつもの枚数の中に入れる']].map(([k, t]) =>
+      `<label class="chip"><input type="radio" name="xmode" data-xmode="${k}" ${S.form.extra_mode === k ? 'checked' : ''}><span>${t}</span></label>`).join('');
+    return fieldHtml('extra', `${name}の問題`,
+      `毎日、${name}の問題を何枚入れるか。0 にすると入りません。<br>
+       「足す」は 1日の枚数がその分ふえます。「中に入れる」は 1日の枚数は変えずに、復習（足りなければ新規）を減らして入れます。<br>
+       ★は難しさ（★1 がやさしい）。選んだ★の中から、まだ出していない問題を中心に、前に出した問題の復習もまぜます（習得した問題は出ません）。`,
+      `<div class="f-row"><span class="lbl">1日</span>${stepper('extra_per_day')}<span class="sum">枚</span></div>
+       <div class="f-row"><span class="lbl">入れ方</span><div class="chips">${modes}</div></div>
+       <div class="f-row"><span class="lbl">★</span><div class="chips">${stars}</div><span class="sum" id="sum-xstar"></span></div>`);
+  }
+
+  function bookRow(b) {
+    const base = baseValues().book_levels || {};
+    const cur = S.form.book_levels[String(b.no)] || 'normal';
+    const was = base[String(b.no)] || 'normal';
+    const cls = ['bk-row', b.owned ? '' : 'nown', cur === 'off' ? 'off' : '', cur === 'often' ? 'often' : '',
+      cur !== was ? 'changed' : ''].filter(Boolean).join(' ');
+    const head = `<div class="bk-head"><span class="bk-no">${b.no}</span><span class="bk-title">${esc(b.title)}</span>
+      ${b.weak ? '<span class="tag-weak">⚠ 苦手</span>' : ''}${b.owned ? '' : '<span class="tag-nown">未所持</span>'}</div>`;
+    const meta = `${esc(b.area)}・${esc(b.age)}`;
+    if (!b.owned) return `<div class="${cls}" data-no="${b.no}">${head}<div class="bk-sub">${meta}</div></div>`;
+    const shown = b.problems ? b.shown / b.problems : 0;
+    const mst = b.problems ? b.mastered / b.problems : 0;
+    const rate = b.n_recent ? `直近 ${pct(b.rate_recent)}（${b.n_recent}問）` : b.n_all ? `これまで ${pct(b.rate_all)}` : 'まだ記録なし';
+    const wp = b.weak_page_count
+      ? `<div class="bk-weak">苦手なページ（最後が △×）: ${b.weak_pages.map(p => 'p' + p).join(' ')}</div>` : '';
+    const seg = LV.map(l => `<label class="seg-i"><input type="radio" name="bk${b.no}" data-bk="${b.no}" value="${l}" ${cur === l ? 'checked' : ''}>
+      <span>${LV_LABEL[l]}</span></label>`).join('');
+    return `<div class="${cls}" data-no="${b.no}">${head}
+      <div class="bk-sub">${meta}・出した ${b.shown}/${b.problems}・習得 ${b.mastered}・${rate}</div>
+      <div class="bk-bar" role="img" aria-label="${esc(b.title)} 出した ${b.shown}/${b.problems}問 習得 ${b.mastered}問">
+        <div class="bk-shown" style="width:${(shown * 100).toFixed(1)}%"></div><div class="bk-mst" style="width:${(mst * 100).toFixed(1)}%"></div></div>
+      ${wp}<div class="seg" role="radiogroup" aria-label="${esc(b.title)}の出し方">${seg}</div></div>`;
+  }
+
+  function renderBooks() {
+    const el = $('sec-books');
+    const all = S.admin.books;
+    const owned = all.filter(b => b.owned);
+    const lv = S.form.book_levels;
+    const nOften = owned.filter(b => lv[String(b.no)] === 'often').length;
+    const nOff = owned.filter(b => lv[String(b.no)] === 'off').length;
+    let list = S.bk.view === 'owned' ? owned : S.bk.view === 'nown' ? all.filter(b => !b.owned) : all.slice();
+    const rk = b => (b.n_recent ? b.rate_recent : b.n_all ? b.rate_all : 9);
+    if (S.bk.sort === 'weak') list.sort((x, y) => (y.weak - x.weak) || (rk(x) - rk(y)) || (x.no - y.no));
+    else if (S.bk.sort === 'progress') list.sort((x, y) => (x.owned ? x.shown / (x.problems || 1) : 9) - (y.owned ? y.shown / (y.problems || 1) : 9) || (x.no - y.no));
+    else list.sort((x, y) => x.no - y.no);
+    const tab = (k, t, v) => `<label class="chip"><input type="radio" name="${k}" data-${k}="${v}" ${S.bk[k] === v ? 'checked' : ''}><span>${t}</span></label>`;
+    const pendBk = S.pending && S.pending.changes && 'book_levels' in S.pending.changes;
+    el.innerHTML = `
+      <h2>冊子（全${all.length}冊）</h2>
+      <p class="sub">冊子ごとに出し方を選べます。<b>よく出す</b> = 週に何日か +1問（同じジャンルの中でも選ばれやすい）、<b>出す</b> = いつもどおり、<b>出さない</b> = 問題に入れない。
+        保存すると<b>次の土曜の朝に作る問題集から</b>使われます。<br>
+        棒は進み具合（うすい色 = 1回でも出した問題、こい色 = 習得した問題）。<span class="tag-weak">⚠ 苦手</span> は直近4週間の正答率が低い冊子です。</p>
+      <div class="bk-kpi">手持ち <b>${owned.length}</b> / ${all.length}冊・よく出す <b>${nOften}</b>・出さない <b>${nOff}</b></div>
+      ${pendBk ? '<div class="pending-box"><b>冊子の出し方に反映待ちの変更があります</b>（次の土曜の朝から）</div>' : ''}
+      <div class="f-row"><span class="lbl">表示</span><div class="chips">${tab('view', '手持ち', 'owned')}${tab('view', '未所持', 'nown')}${tab('view', '全部', 'all')}</div></div>
+      <div class="f-row"><span class="lbl">並び</span><div class="chips">${tab('sort', '番号', 'no')}${tab('sort', '苦手な順', 'weak')}${tab('sort', '進んでいない順', 'progress')}</div></div>
+      <div class="bk-list">${list.map(bookRow).join('') || '<p class="sub">ありません</p>'}</div>
+      <div class="actions"><button class="primary" id="bk-save-btn">冊子の出し方を保存（次の土曜から）</button></div>
+      <div class="msg" id="bk-save-msg"></div>`;
+    el.querySelectorAll('input[data-view]').forEach(r => { r.onchange = () => { S.bk.view = r.dataset.view; renderBooks(); }; });
+    el.querySelectorAll('input[data-sort]').forEach(r => { r.onchange = () => { S.bk.sort = r.dataset.sort; renderBooks(); }; });
+    renderBooksBind();
+    $('bk-save-btn').onclick = () => save(diffChanges(S.form), null, 'bk');
+    updateMarks();
+  }
+
+  function renderBooksBind() {
+    const el = $('sec-books');
+    el.querySelectorAll('input[data-bk]').forEach(r => {
+      if (r.onchange) return;
+      r.onchange = () => {
+        if (!r.checked) return;
+        const k = r.dataset.bk;
+        if (r.value === 'normal') delete S.form.book_levels[k]; else S.form.book_levels[k] = r.value;
+        r.closest('.bk-row').outerHTML = bookRow(S.admin.books.find(b => String(b.no) === k));
+        renderBooksBind();
+        updateMarks();
+      };
+    });
+  }
+
+  function updateBookMarks() {
+    const el = $('sec-books');
+    if (!el || el.hidden || !S.form || !S.form.book_levels) return;
+    const owned = S.admin.books.filter(b => b.owned);
+    const lv = S.form.book_levels;
+    const k = el.querySelector('.bk-kpi');
+    if (k) k.innerHTML = `手持ち <b>${owned.length}</b> / ${S.admin.books.length}冊・よく出す <b>${owned.filter(b => lv[String(b.no)] === 'often').length}</b>・出さない <b>${owned.filter(b => lv[String(b.no)] === 'off').length}</b>`;
   }
 
   function clamp(key, v) {
@@ -503,7 +644,8 @@
     const ch = diffChanges(S.form);
     document.querySelectorAll('.field').forEach(f => {
       const k = f.dataset.field;
-      const on = k === 'weak' ? ('weak_units_count' in ch || 'weak_extra_per_week' in ch) : (k in ch);
+      const on = k === 'weak' ? ('weak_units_count' in ch || 'weak_extra_per_week' in ch)
+        : k === 'extra' ? ('extra_per_day' in ch || 'extra_mode' in ch || 'extra_stars' in ch) : (k in ch);
       f.classList.toggle('changed', on);
     });
     let ok = true;
@@ -512,9 +654,23 @@
       const el = $('sum-' + d);
       const bad = sum < 1 || sum > 30;
       if (bad) ok = false;
-      if (el) { el.textContent = `= 1日 ${sum}枚${bad ? '（1〜30枚にしてください）' : ''}`; el.classList.toggle('bad', bad); }
+      let add = '';
+      if (hasExtra() && S.form.extra_per_day > 0) {
+        add = S.form.extra_mode === 'add'
+          ? `（＋${esc(S.admin.extra_label)} ${S.form.extra_per_day}枚 = ${sum + S.form.extra_per_day}枚）`
+          : `（うち${esc(S.admin.extra_label)} ${S.form.extra_per_day}枚）`;
+      }
+      if (el) { el.innerHTML = `= 1日 ${sum}枚${bad ? '（1〜30枚にしてください）' : add}`; el.classList.toggle('bad', bad); }
+    }
+    if (hasExtra()) {
+      const xs = $('sum-xstar');
+      const none = S.form.extra_stars.length === 0;
+      if (none) ok = false;
+      if (xs) { xs.textContent = none ? '1つ以上えらんでください' : ''; xs.classList.toggle('bad', none); }
     }
     $('save-btn').disabled = !ok;
+    if ($('bk-save-btn')) $('bk-save-btn').disabled = !ok || !('book_levels' in ch);
+    updateBookMarks();
   }
 
   function fmtTime(isoStr) {
@@ -522,9 +678,10 @@
     return m ? `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}` : String(isoStr || '');
   }
 
-  async function save(changes, okText) {
-    const msg = $('save-msg');
-    const btn = $('save-btn');
+  async function save(changes, okText, where) {
+    const pre = where === 'bk' ? 'bk-' : '';
+    const msg = $(pre + 'save-msg');
+    const btn = $(pre + 'save-btn');
     btn.disabled = true;
     msg.className = 'msg';
     msg.textContent = '保存中…';
@@ -534,7 +691,8 @@
       S.pending = r.pending;
       S.form = null;
       renderSettings();
-      const m = $('save-msg');
+      if (hasBooks()) renderBooks();
+      const m = $(pre + 'save-msg');
       m.className = 'msg ok';
       m.textContent = okText || (r.pending ? '保存しました。次の土曜の朝の問題作成から使われます' : '変更はありませんでした');
     } catch (e) {
@@ -550,6 +708,7 @@
       <section class="sec" id="sec-print"><h2>印刷</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-weeks"><h2>成長の推移</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-units"><h2>単元ごとのでき</h2><p class="sub">読み込み中…</p></section>
+      <section class="sec" id="sec-books" hidden><h2>冊子</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-settings"><h2>問題の出し方</h2><p class="sub">読み込み中…</p></section>`;
   }
 
@@ -578,6 +737,7 @@
     renderWeeks();
     renderUnits();
     renderSettings();
+    if (hasBooks()) { $('sec-books').hidden = false; renderBooks(); }
   }
 
   function renderThisWeekSafe() {
