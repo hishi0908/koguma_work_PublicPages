@@ -3,6 +3,14 @@
 
   const A = window.App;
   if (!A || !A.conn) return;
+  if (!document.getElementById('side')) {
+    if (sessionStorage.getItem('ps1_rl') !== '1') {
+      sessionStorage.setItem('ps1_rl', '1');
+      fetch(location.pathname, { cache: 'reload' }).catch(() => {}).then(() => location.reload());
+    }
+    return;
+  }
+  sessionStorage.removeItem('ps1_rl');
   const $ = s => document.querySelector(s);
   const esc = A.escapeHtml;
   const TITLE = 'きょうのプリント';
