@@ -190,7 +190,7 @@
   const SPLIT = 'ps1_split', bd = $('#build'), sp = $('#split');
   function setSplit(f) {
     f = Math.min(0.8, Math.max(0.2, f || 0.5));
-    bd.style.setProperty('--lw', (f * 100).toFixed(1) + '%');
+    bd.style.setProperty('--lw', f.toFixed(3));
     return f;
   }
   let split = setSplit(parseFloat(localStorage.getItem(SPLIT)));
@@ -199,7 +199,8 @@
     sp.setPointerCapture(e.pointerId);
     sp.classList.add('on');
     const box = bd.getBoundingClientRect();
-    const mv = ev => { split = setSplit((ev.clientX - box.left) / box.width); };
+    const sw = $('#side').getBoundingClientRect().width;
+    const mv = ev => { split = setSplit((ev.clientX - box.left - sw) / (box.width - sw)); };
     const up = () => {
       sp.removeEventListener('pointermove', mv);
       sp.removeEventListener('pointerup', up);
@@ -243,7 +244,7 @@
   const S = { day: '', items: [], ans: {}, printed: {} };
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { } };
   const ansOn = id => !!byId[id].a && S.ans[id] !== false;
-  let F = { pub: -1, area: 'すべて', book: '', lv: '', q: '', ans: false, nw: false }, shown = 60, cur = null, showAns = false, viewSeq = 0;
+  let F = { pub: -1, area: 'すべて', books: new Set(), lv: '', q: '', ans: false, nw: false }, shown = 60, cur = null, showAns = false, viewSeq = 0;
 
   function setup() {
     B = CAT.books; P = CAT.pubs;
@@ -257,8 +258,9 @@
 
     $('#loading').hidden = true;
     pubChips(); areaChips();
-    $('#f-book').innerHTML = `<option value="">教材: すべて（${B.length}冊）</option>` +
-      B.map((b, i) => `<option value="${i}">${esc((P[b.pub] || {}).name + ' ' + (b.no != null ? b.no + ' ' : '') + b.title)}</option>`).join('');
+    F.books = new Set(B.map((b, i) => i));
+    if (matchMedia('(max-width:860px)').matches) $('#bk').open = false;
+    bookList();
     $('#f-lv').innerHTML = '<option value="">難しさ: すべて</option>' +
       CAT.levels.map(l => `<option value="${esc(l.key)}">${esc((P[l.pub] || {}).name + ' ' + l.label)}</option>`).join('');
     const d = new Date();
@@ -286,8 +288,36 @@
     const el = $('#f-pub');
     const list = [{ i: -1, n: 'すべて' }].concat(P.map((p, i) => ({ i: i, n: p.name })));
     el.innerHTML = list.map(x => `<button class="chip" aria-pressed="${F.pub === x.i}" data-v="${x.i}">${esc(x.n)}</button>`).join('');
-    el.onclick = e => { const b = e.target.closest('button'); if (!b) return; F.pub = Number(b.dataset.v); shown = 60; pubChips(); renderGrid(); };
+    el.onclick = e => { const b = e.target.closest('button'); if (!b) return; F.pub = Number(b.dataset.v); shown = 60; pubChips(); bookList(); renderGrid(); };
   }
+  function bookList() {
+    const cnt = new Array(B.length).fill(0);
+    for (const c of C) cnt[c.b]++;
+    const idx = B.map((b, i) => i).filter(i => F.pub < 0 || B[i].pub === F.pub);
+    const on = idx.filter(i => F.books.has(i)).length;
+    $('#bk-n').textContent = on === idx.length ? `ぜんぶ（${idx.length}冊）` : `${on} / ${idx.length}冊`;
+    let html = '', lastPub = null;
+    for (const i of idx) {
+      const b = B[i];
+      if (b.pub !== lastPub) { html += `<div class="bk-pub">${esc((P[b.pub] || {}).name || '')}</div>`; lastPub = b.pub; }
+      html += `<div class="bk-row"><label><input type="checkbox" data-i="${i}"${F.books.has(i) ? ' checked' : ''}><span>${esc((b.no != null ? b.no + ' ' : '') + b.title)}</span><small>${cnt[i]}</small></label><button class="only" data-i="${i}" title="この教材だけ">だけ</button></div>`;
+    }
+    $('#books').innerHTML = html;
+  }
+  const booksChanged = () => { shown = 60; bookList(); renderGrid(); };
+  $('#books').addEventListener('change', e => {
+    const i = Number(e.target.dataset.i);
+    if (e.target.checked) F.books.add(i); else F.books.delete(i);
+    booksChanged();
+  });
+  $('#books').addEventListener('click', e => {
+    const b = e.target.closest('button.only'); if (!b) return;
+    F.books = new Set([Number(b.dataset.i)]);
+    booksChanged();
+  });
+  $('#bk-all').onclick = () => { B.forEach((b, i) => { if (F.pub < 0 || b.pub === F.pub) F.books.add(i); }); booksChanged(); };
+  $('#bk-none').onclick = () => { B.forEach((b, i) => { if (F.pub < 0 || b.pub === F.pub) F.books.delete(i); }); booksChanged(); };
+
   function areaChips() {
     const el = $('#f-area');
     const used = new Set(C.map(c => c.ar));
@@ -299,7 +329,7 @@
   function filtered() {
     const q = F.q.trim();
     return C.filter(c => (F.pub < 0 || B[c.b].pub === F.pub) && (F.area === 'すべて' || c.ar === F.area)
-      && (F.book === '' || c.b === Number(F.book)) && (!F.lv || c.lv === F.lv) && (!F.ans || c.a) && (!F.nw || !doneN(c))
+      && F.books.has(c.b) && (!F.lv || c.lv === F.lv) && (!F.ans || c.a) && (!F.nw || !doneN(c))
       && (!q || (B[c.b].title + c.gn + c.rd).includes(q)));
   }
   function badges(c, full) {
@@ -464,7 +494,6 @@
     renderSet();
   });
   $('#more').onclick = () => { shown += 60; renderGrid(); };
-  $('#f-book').onchange = e => { F.book = e.target.value; shown = 60; renderGrid(); };
   $('#f-lv').onchange = e => { F.lv = e.target.value; shown = 60; renderGrid(); };
   $('#f-q').oninput = e => { F.q = e.target.value; shown = 60; renderGrid(); };
   $('#f-ans').onchange = e => { F.ans = e.target.checked; renderGrid(); };
