@@ -565,16 +565,16 @@
     if (!b.owned) return `<div class="${cls}" data-no="${b.no}">${head}<div class="bk-sub">${meta}</div></div>`;
     const shown = b.problems ? b.shown / b.problems : 0;
     const mst = b.problems ? b.mastered / b.problems : 0;
-    const rate = b.n_recent ? `直近 ${pct(b.rate_recent)}（${b.n_recent}問）` : b.n_all ? `これまで ${pct(b.rate_all)}` : 'まだ記録なし';
+    const rate = b.n_recent ? `直近 ${pct(b.rate_recent)}（${b.n_recent}問）` : b.n_all ? `累計 ${pct(b.rate_all)}` : '記録なし';
     const wp = b.weak_page_count
-      ? `<div class="bk-weak">苦手なページ（最後が △×）: ${b.weak_pages.map(p => 'p' + p).join(' ')}</div>` : '';
+      ? `・<span class="bk-weak">苦手頁 ${b.weak_pages.map(p => 'p' + p).join(' ')}</span>` : '';
     const seg = LV.map(l => `<label class="seg-i"><input type="radio" name="bk${b.no}" data-bk="${b.no}" value="${l}" ${cur === l ? 'checked' : ''}>
       <span>${LV_LABEL[l]}</span></label>`).join('');
     return `<div class="${cls}" data-no="${b.no}">${head}
-      <div class="bk-sub">${meta}・出した ${b.shown}/${b.problems}・習得 ${b.mastered}・${rate}</div>
-      <div class="bk-bar" role="img" aria-label="${esc(b.title)} 出した ${b.shown}/${b.problems}問 習得 ${b.mastered}問">
+      <div class="bk-sub">${meta}・出題 ${b.shown}/${b.problems}・習得 ${b.mastered}・${rate}${wp}</div>
+      <div class="bk-line"><div class="bk-bar" role="img" aria-label="${esc(b.title)} 出題 ${b.shown}/${b.problems}問 習得 ${b.mastered}問">
         <div class="bk-shown" style="width:${(shown * 100).toFixed(1)}%"></div><div class="bk-mst" style="width:${(mst * 100).toFixed(1)}%"></div></div>
-      ${wp}<div class="seg" role="radiogroup" aria-label="${esc(b.title)}の出し方">${seg}</div></div>`;
+      <div class="seg" role="radiogroup" aria-label="${esc(b.title)}の出し方">${seg}</div></div></div>`;
   }
 
   function renderBooks() {
@@ -593,15 +593,15 @@
     const pendBk = S.pending && S.pending.changes && 'book_levels' in S.pending.changes;
     el.innerHTML = `
       <h2>冊子（全${all.length}冊）</h2>
-      <p class="sub">冊子ごとに出し方を選べます。<b>よく出す</b> = 週に何日か +1問（同じジャンルの中でも選ばれやすい）、<b>出す</b> = いつもどおり、<b>出さない</b> = 問題に入れない。
-        保存すると<b>次の土曜の朝に作る問題集から</b>使われます。<br>
-        棒は進み具合（うすい色 = 1回でも出した問題、こい色 = 習得した問題）。<span class="tag-weak">⚠ 苦手</span> は直近4週間の正答率が低い冊子です。</p>
-      <div class="bk-kpi">手持ち <b>${owned.length}</b> / ${all.length}冊・よく出す <b>${nOften}</b>・出さない <b>${nOff}</b></div>
-      ${pendBk ? '<div class="pending-box"><b>冊子の出し方に反映待ちの変更があります</b>（次の土曜の朝から）</div>' : ''}
+      <p class="sub">冊子毎に出題方法を選択。「よく出す」は週に数日1問追加（同じジャンル内でも優先）、「出す」は通常通り、「出さない」は出題対象外。
+        保存した設定は次の土曜朝の問題集から反映。<br>
+        棒は進捗（淡色 = 出題済、濃色 = 習得済）。<span class="tag-weak">⚠ 苦手</span> は直近4週間の正答率が低い冊子、苦手頁は最後の結果が △× の頁。</p>
+      <div class="bk-kpi">手持ち ${owned.length} / ${all.length}冊・よく出す ${nOften}・出さない ${nOff}</div>
+      ${pendBk ? '<div class="pending-box">冊子の出題方法に反映待ちの変更あり（次の土曜朝から反映）</div>' : ''}
       <div class="f-row"><span class="lbl">表示</span><div class="chips">${tab('view', '手持ち', 'owned')}${tab('view', '未所持', 'nown')}${tab('view', '全部', 'all')}</div></div>
-      <div class="f-row"><span class="lbl">並び</span><div class="chips">${tab('sort', '番号', 'no')}${tab('sort', '苦手な順', 'weak')}${tab('sort', '進んでいない順', 'progress')}</div></div>
+      <div class="f-row"><span class="lbl">並び</span><div class="chips">${tab('sort', '番号', 'no')}${tab('sort', '苦手順', 'weak')}${tab('sort', '進捗の少ない順', 'progress')}</div></div>
       <div class="bk-list">${list.map(bookRow).join('') || '<p class="sub">ありません</p>'}</div>
-      <div class="actions"><button class="primary" id="bk-save-btn">冊子の出し方を保存（次の土曜から）</button></div>
+      <div class="actions"><button class="primary" id="bk-save-btn">冊子の出題方法を保存（次の土曜から）</button></div>
       <div class="msg" id="bk-save-msg"></div>`;
     el.querySelectorAll('input[data-view]').forEach(r => { r.onchange = () => { S.bk.view = r.dataset.view; renderBooks(); }; });
     el.querySelectorAll('input[data-sort]').forEach(r => { r.onchange = () => { S.bk.sort = r.dataset.sort; renderBooks(); }; });
@@ -631,7 +631,7 @@
     const owned = S.admin.books.filter(b => b.owned);
     const lv = S.form.book_levels;
     const k = el.querySelector('.bk-kpi');
-    if (k) k.innerHTML = `手持ち <b>${owned.length}</b> / ${S.admin.books.length}冊・よく出す <b>${owned.filter(b => lv[String(b.no)] === 'often').length}</b>・出さない <b>${owned.filter(b => lv[String(b.no)] === 'off').length}</b>`;
+    if (k) k.textContent = `手持ち ${owned.length} / ${S.admin.books.length}冊・よく出す ${owned.filter(b => lv[String(b.no)] === 'often').length}・出さない ${owned.filter(b => lv[String(b.no)] === 'off').length}`;
   }
 
   function clamp(key, v) {
