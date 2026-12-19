@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2f7de1">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="icon" href="assets/icon-180.png">
+<title></title>
+<link rel="stylesheet" href="assets/lib.css">
+</head>
+<body>
+<header>
+  <h1 id="ttl"></h1>
+  <nav role="tablist">
+    <button role="tab" id="t-build" aria-selected="true">えらぶ</button>
+    <button role="tab" id="t-list" aria-selected="false">教材の一覧</button>
+  </nav>
+</header>
+<main>
+  <div id="loading">
+    <p id="ld-msg">読み込み中…</p>
+    <div class="ld-bar"><i id="ld-bar"></i></div>
+    <p class="ld-sub" id="ld-sub"></p>
+    <button id="ld-retry" class="ghost" hidden>もう一度</button>
+  </div>
+  <section id="build" hidden>
+    <div id="left">
+      <div class="quick">
+        <div class="q-row">
+          <b>おまかせ</b>
+          <div class="seg" role="radiogroup" aria-label="枚数">
+            <label><input type="radio" name="qn" value="3">3枚</label>
+            <label><input type="radio" name="qn" value="6" checked>6枚</label>
+            <label><input type="radio" name="qn" value="10">10枚</label>
+          </div>
+          <button id="auto" class="prim">選びなおす</button>
+        </div>
+        <p class="q-note" id="q-note"></p>
+      </div>
+      <div class="filters">
+        <div class="chips" id="f-pub"></div>
+        <div class="chips" id="f-area"></div>
+        <select id="f-book" aria-label="教材"></select>
+        <select id="f-lv" aria-label="難しさ"></select>
+        <input type="search" id="f-q" placeholder="ことばで探す（例: シーソー）">
+        <label class="tg"><input type="checkbox" id="f-ans">こたえあり</label>
+        <label class="tg"><input type="checkbox" id="f-new">まだやっていない</label>
+      </div>
+      <div class="count" id="cnt"></div>
+      <div id="grid"></div>
+      <button class="more" id="more">もっと見る</button>
+    </div>
+    <div id="view">
+      <div class="vbar"><button class="nav" id="prev" aria-label="前のページ">‹</button><div id="vtitle"></div><button class="nav" id="next" aria-label="次のページ">›</button></div>
+      <div class="vimg" id="vbox"><img id="vimg" alt=""><img id="vans" alt="こたえ" hidden></div>
+      <div class="vinfo"><div id="vmeta"></div>
+        <div class="vact"><button id="vansb" class="ghost">こたえを見る</button><button id="vadd" class="prim">セットに入れる</button></div></div>
+    </div>
+    <div id="bottom">
+      <div class="bh"><h2>きょうのセット</h2><div class="date"><input type="date" id="day" aria-label="日付"><span id="dayw"></span></div><div class="sum" id="sum"></div></div>
+      <ol id="set"></ol>
+      <div class="bopts">
+        <div class="seg" role="radiogroup" aria-label="こたえ"><span class="sl">こたえ</span>
+          <label><input type="radio" name="am" value="on" checked>つける</label>
+          <label><input type="radio" name="am" value="off">つけない</label></div>
+        <div class="seg" id="ra-seg" role="radiogroup" aria-label="読み上げ文"><span class="sl">読み上げ文</span>
+          <label><input type="radio" name="ra" value="on" checked>つける</label>
+          <label><input type="radio" name="ra" value="off">なし</label></div>
+        <div class="subb"><button id="clear">ぜんぶ外す</button></div>
+        <button class="go" id="go">印刷する</button>
+      </div>
+    </div>
+  </section>
+  <section id="list" hidden></section>
+</main>
+<div id="done" class="dlg" role="dialog" aria-modal="true" aria-labelledby="done-t" hidden>
+  <div class="dlg-box">
+    <h2 id="done-t">プリントができました</h2>
+    <p id="done-s"></p>
+    <button id="d-print" class="go">印刷する</button>
+    <div class="dlg-row"><button id="d-save" class="ghost">PDFを保存</button><button id="d-close" class="ghost">とじる</button></div>
+  </div>
+</div>
+<div id="busy" class="dlg" role="status" hidden><div class="dlg-box"><p id="busy-t">準備しています…</p><div class="ld-bar"><i id="busy-bar"></i></div></div></div>
+<iframe id="pframe" title="印刷" hidden></iframe>
+<script src="assets/common.js"></script>
+<script src="assets/vendor/sortable/Sortable.min.js"></script>
+<script src="assets/vendor/pdf-lib/pdf-lib.min.js"></script>
+<script src="assets/lib.js"></script>
+</body>
+</html>
