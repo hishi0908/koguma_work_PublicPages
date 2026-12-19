@@ -668,19 +668,28 @@
       x.n++; x.a += c.a ? 1 : 0; x.done += doneN(c) > 0 ? 1 : 0; x.ok += okN(c) > 0 ? 1 : 0; x.genres.add(c.gn); x.areas.add(c.ar);
     }
     const rows = Object.values(g), tot = k => rows.reduce((s, r) => s + r[k], 0);
+    const miss = CAT.missing || [];
+    const missRow = m => `<tr class="miss"><td data-l="教材"><b>${esc(m.no + ' ' + m.title)}</b><span class="mtag">未所持</span></td>
+        <td data-l="分野">${esc(m.area || '')}</td><td data-l="ジャンル"></td><td data-l="対象">${esc(m.age || '')}</td>
+        <td class="n" data-l="ページ">—</td><td class="n" data-l="こたえ">—</td><td class="n" data-l="やった">—</td></tr>`;
     const sec = pi => {
       const rs = rows.filter(r => r.b.pub === pi);
       if (!rs.length) return '';
-      return `<tr class="pub"><td colspan="7">${esc(P[pi].name)}（${rs.length}冊・${rs.reduce((s, r) => s + r.n, 0)}ページ）</td></tr>` + rs.map(r => `<tr>
+      const ms = pi === 0 ? miss : [];
+      const all = rs.map(r => ({ no: r.b.no, r })).concat(ms.map(m => ({ no: m.no, m })));
+      if (ms.length) all.sort((x, y) => (x.no || 0) - (y.no || 0));
+      const head = `<tr class="pub"><td colspan="7">${esc(P[pi].name)}（${rs.length}冊・${rs.reduce((s, r) => s + r.n, 0)}ページ${ms.length ? `。全${rs.length + ms.length}冊のうち、まだない本 ${ms.length}冊` : ''}）</td></tr>`;
+      return head + all.map(x => x.m ? missRow(x.m) : rowOf(x.r)).join('');
+    };
+    const rowOf = r => `<tr>
         <td data-l="教材"><b>${esc((r.b.no != null ? r.b.no + ' ' : '') + r.b.title)}</b></td><td data-l="分野">${esc([...r.areas].join('・'))}</td>
         <td data-l="ジャンル">${esc([...r.genres].slice(0, 4).join('・'))}${r.genres.size > 4 ? ' ほか' : ''}</td>
         <td data-l="対象">${esc(r.b.age)}</td><td class="n" data-l="ページ">${r.n}</td>
         <td class="n" data-l="こたえ">${r.a === r.n ? 'ぜんぶ' : r.a ? r.a + '/' + r.n : 'なし'}</td>
-        <td class="n" data-l="やった">${r.done}/${r.n}<span class="bar"><i style="width:${Math.round(r.done / r.n * 100)}%"></i></span></td></tr>`).join('');
-    };
+        <td class="n" data-l="やった">${r.done}/${r.n}<span class="bar"><i style="width:${Math.round(r.done / r.n * 100)}%"></i></span></td></tr>`;
     $('#list').innerHTML = `<h2>教材は ${rows.length}冊・${C.length}ページ。こたえ付きは ${tot('a')}ページ</h2>
       <p class="note">「やった」は、毎週の問題集で1回以上出たページの数です。</p>
-      <div class="kpi">${P.map((p, i) => `<div><b>${rows.filter(r => r.b.pub === i).length}冊</b>${esc(p.name)}</div>`).join('')}<div><b>${tot('done')}</b>やったページ</div><div><b>${C.length - tot('done')}</b>まだのページ</div></div>
+      <div class="kpi">${P.map((p, i) => `<div><b>${rows.filter(r => r.b.pub === i).length}冊</b>${esc(p.name)}</div>`).join('')}${miss.length ? `<div class="kmiss"><b>${miss.length}冊</b>まだない本</div>` : ''}<div><b>${tot('done')}</b>やったページ</div><div><b>${C.length - tot('done')}</b>まだのページ</div></div>
       <div class="scroll"><table class="stack"><thead><tr><th>教材</th><th>分野</th><th>ジャンル</th><th>対象</th><th>ページ</th><th>こたえ</th><th>やった</th></tr></thead><tbody>${P.map((p, i) => sec(i)).join('')}</tbody></table></div>`;
   }
 
