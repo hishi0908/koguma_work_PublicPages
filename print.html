@@ -27,6 +27,21 @@
     <button id="ld-retry" class="ghost" hidden>もう一度</button>
   </div>
   <section id="build" hidden>
+    <aside id="side">
+      <div class="filters">
+        <div class="chips" id="f-pub"></div>
+        <div class="chips" id="f-area"></div>
+        <select id="f-lv" aria-label="難しさ"></select>
+        <input type="search" id="f-q" placeholder="ことばで探す（例: シーソー）">
+        <label class="tg"><input type="checkbox" id="f-ans">こたえあり</label>
+        <label class="tg"><input type="checkbox" id="f-new">まだやっていない</label>
+      </div>
+      <details id="bk" open>
+        <summary><b>教材</b><span id="bk-n"></span></summary>
+        <div class="bk-acts"><button id="bk-all" class="ghost">ぜんぶ</button><button id="bk-none" class="ghost">ぜんぶ外す</button></div>
+        <div id="books"></div>
+      </details>
+    </aside>
     <div id="left">
       <div class="quick">
         <div class="q-row">
@@ -39,15 +54,6 @@
           <button id="auto" class="prim">選びなおす</button>
         </div>
         <p class="q-note" id="q-note"></p>
-      </div>
-      <div class="filters">
-        <div class="chips" id="f-pub"></div>
-        <div class="chips" id="f-area"></div>
-        <select id="f-book" aria-label="教材"></select>
-        <select id="f-lv" aria-label="難しさ"></select>
-        <input type="search" id="f-q" placeholder="ことばで探す（例: シーソー）">
-        <label class="tg"><input type="checkbox" id="f-ans">こたえあり</label>
-        <label class="tg"><input type="checkbox" id="f-new">まだやっていない</label>
       </div>
       <div class="count" id="cnt"></div>
       <div id="grid"></div>
