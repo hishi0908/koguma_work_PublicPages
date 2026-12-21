@@ -18,6 +18,10 @@
     tick: 0,
     explain: null,
     expOpen: new Set(),
+    books: [],
+    extraBooks: [],
+    bookOf: new Map(),
+    booksOpen: false,
   };
 
   const SW_KEY = 'sw1';
@@ -355,12 +359,62 @@
   async function loadExplain() {
     try {
       const r = await K.get('get_admin');
-      const ex = r && r.ok && r.admin_data && r.admin_data.explain;
+      const ad = (r && r.ok && r.admin_data) || {};
+      setBooks(ad);
+      const ex = ad.explain;
       state.explain = (ex && ex.genres) ? ex : 'none';
     } catch (e) {
       state.explain = 'none';
     }
     refreshExplain();
+    refreshBooks();
+  }
+
+  function setBooks(ad) {
+    state.books = (Array.isArray(ad.books) ? ad.books : []).filter(b => b.owned);
+    state.extraBooks = Array.isArray(ad.extra_books) ? ad.extra_books : [];
+    state.bookOf = new Map();
+    for (const b of state.books) (b.units || []).forEach((u, i) => state.bookOf.set(u, { no: b.no, title: i ? u : b.title }));
+  }
+
+  function unitHtml(it) {
+    const b = state.bookOf.get(it.unit);
+    if (!b) return `<span class="unit">${K.escapeHtml(it.unit)}</span>`;
+    return `<span class="unit">${K.escapeHtml(b.title)}</span><span class="pageno">冊子${K.escapeHtml(b.no)}</span>`;
+  }
+
+  function booksInner() {
+    const n = state.books.length + state.extraBooks.length;
+    if (!n) return '';
+    const count = {};
+    for (const it of state.items) count[it.unit] = (count[it.unit] || 0) + 1;
+    const row = (no, title, sub, b, units) => {
+      const wk = units.reduce((a, u) => a + (count[u] || 0), 0);
+      return `<li class="${wk ? 'on' : ''}"><span class="tb-no">${no}</span><span class="tb-t">${K.escapeHtml(title)}${sub ? `<small>${K.escapeHtml(sub)}</small>` : ''}</span><span class="tb-wk">${wk ? `今週${wk}問` : ''}</span><span class="tb-n">${Number(b.shown) || 0}/${Number(b.problems) || 0}</span></li>`;
+    };
+    const rows = state.books.map(b => row(Number(b.no), b.title, `${b.area} ${b.age}`, b, b.units || []))
+      .concat(state.extraBooks.map(b => row('', b.title, '', b, [b.title])));
+    return `<details class="tb" ${state.booksOpen ? 'open' : ''}>
+      <summary>手持ちテキスト ${n}冊</summary>
+      <div class="tb-note">右の数字は、出した問題 / 全部の問題</div>
+      <ul>${rows.join('')}</ul>
+    </details>`;
+  }
+
+  function bindBooks() {
+    const d = document.querySelector('details.tb');
+    if (d) d.ontoggle = () => { state.booksOpen = d.open; };
+  }
+
+  function refreshBooks() {
+    const day = state.days[state.dateIdx];
+    if (!day) return;
+    for (const it of day.items) {
+      const el = document.getElementById('unit-' + it.id);
+      if (el) el.innerHTML = unitHtml(it);
+    }
+    const box = $('books');
+    if (box) { box.innerHTML = booksInner(); bindBooks(); }
   }
 
   function explainFor(it) {
@@ -555,7 +609,7 @@
           <div class="meta">
             <div class="num">${it.slot}</div>
             <span class="badge ${catCls(it.cat)}">${K.escapeHtml(it.cat || '')}</span>
-            <span class="unit">${K.escapeHtml(it.unit)}</span>
+            <span class="uw" id="unit-${id}">${unitHtml(it)}</span>
             <span class="pageno">P.${K.escapeHtml(it.page)}</span>
           </div>
           <div class="past" id="past-${id}">${pastHtml(it)}</div>
@@ -570,7 +624,7 @@
           </div>
         </div>`;
     }
-    html += `<div class="day-summary"><div>${K.mmdd(day.date)}（${day.weekday}）の結果</div><div class="stats" id="day-stats"></div></div>`;
+    html += `<div class="day-summary"><div>${K.mmdd(day.date)}（${day.weekday}）の結果</div><div class="stats" id="day-stats"></div></div><div id="books">${booksInner()}</div>`;
     $('main').innerHTML = html;
     renderDayStats();
 
@@ -580,6 +634,7 @@
     document.querySelectorAll('.rs-btn').forEach(b => { b.onclick = rsNext; });
     bindSw($('main'));
     bindExplain($('main'));
+    bindBooks();
     document.querySelectorAll('.ans-img img').forEach(img => {
       img.onclick = () => img.parentElement.classList.toggle('zoom');
       img.onerror = () => { img.parentElement.innerHTML = '<div class="placeholder">(こたえ画像を読み込めませんでした)</div>'; };
