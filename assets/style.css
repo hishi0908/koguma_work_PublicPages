@@ -252,3 +252,16 @@ body.kv-on { overflow: hidden; }
 .exp-g[open] > summary { border-bottom: 1px solid var(--line); }
 .exp-gbody { padding: 4px 10px 10px; }
 .exp-body > .exp-gbody { padding: 0; }
+
+.uw { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
+.tb { margin: 0 0 30px; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); font-size: 13px; }
+.tb > summary { padding: 12px 14px; font-size: 14px; color: var(--sub); cursor: pointer; }
+.tb-note { padding: 0 14px 6px; font-size: 11px; color: var(--sub); text-align: right; }
+.tb ul { margin: 0; padding: 0 0 8px; list-style: none; }
+.tb li { display: flex; align-items: baseline; gap: 8px; padding: 5px 14px; border-top: 1px solid var(--line); }
+.tb li.on { background: #eef2ff; }
+.tb-no { flex: 0 0 20px; text-align: right; color: var(--sub); font-variant-numeric: tabular-nums; }
+.tb-t { flex: 1; min-width: 0; }
+.tb-t small { margin-left: 8px; font-size: 11px; color: var(--sub); }
+.tb-wk { flex: 0 0 auto; font-size: 11px; color: #4338ca; }
+.tb-n { flex: 0 0 44px; text-align: right; color: var(--sub); font-variant-numeric: tabular-nums; }
