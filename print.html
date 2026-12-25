@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" href="assets/icon-180.png">
 <title></title>
-<link rel="stylesheet" href="assets/lib.css?v=202612191213">
+<link rel="stylesheet" href="assets/lib.css?v=202612250907">
 </head>
 <body>
 <header>
@@ -31,6 +31,7 @@
       <div class="filters">
         <div class="chips" id="f-pub"></div>
         <div class="chips" id="f-area"></div>
+        <div class="ages" id="f-age" role="group" aria-label="対象年齢"></div>
         <select id="f-lv" aria-label="難しさ"></select>
         <input type="search" id="f-q" placeholder="言葉で探す（例: シーソー）">
         <label class="tg"><input type="checkbox" id="f-ans">答えあり</label>
@@ -55,7 +56,7 @@
         </div>
         <p class="q-note" id="q-note"></p>
       </div>
-      <div class="count" id="cnt"></div>
+      <div class="cnt-row"><div class="count" id="cnt"></div><label class="tsz">大きさ<input type="range" id="tsz" min="80" max="260" step="10" value="100"></label></div>
       <div id="grid"></div>
       <button class="more" id="more">もっと見る</button>
     </div>
@@ -85,18 +86,27 @@
   <section id="list" hidden></section>
 </main>
 <div id="done" class="dlg" role="dialog" aria-modal="true" aria-labelledby="done-t" hidden>
-  <div class="dlg-box">
-    <h2 id="done-t">プリントが出来ました</h2>
-    <p id="done-s"></p>
-    <button id="d-print" class="go">印刷する</button>
-    <div class="dlg-row"><button id="d-save" class="ghost">PDFを保存</button><button id="d-close" class="ghost">閉じる</button></div>
+  <div class="pv-box">
+    <div class="pv-head">
+      <h2 id="done-t">印刷プレビュー</h2><span id="done-s"></span>
+      <div class="pv-opts">
+        <div class="seg" id="pv-am" role="radiogroup" aria-label="答え"><span class="sl">答え</span>
+          <label><input type="radio" name="pam" value="on">付ける</label>
+          <label><input type="radio" name="pam" value="off">付けない</label></div>
+        <div class="seg" id="pv-ra" role="radiogroup" aria-label="読み上げ文"><span class="sl">読み上げ文</span>
+          <label><input type="radio" name="pra" value="on">付ける</label>
+          <label><input type="radio" name="pra" value="off">無し</label></div>
+      </div>
+    </div>
+    <div id="pv-pages"></div>
+    <div class="pv-foot"><button id="d-close" class="ghost">閉じる</button><button id="d-save" class="ghost">PDFを保存</button><button id="d-print" class="go">印刷する</button></div>
   </div>
 </div>
 <div id="busy" class="dlg" role="status" hidden><div class="dlg-box"><p id="busy-t">準備しています…</p><div class="ld-bar"><i id="busy-bar"></i></div></div></div>
 <iframe id="pframe" title="印刷" hidden></iframe>
-<script src="assets/common.js?v=202612191213"></script>
+<script src="assets/common.js?v=202612250907"></script>
 <script src="assets/vendor/sortable/Sortable.min.js"></script>
 <script src="assets/vendor/pdf-lib/pdf-lib.min.js"></script>
-<script src="assets/lib.js?v=202612191213"></script>
+<script src="assets/lib.js?v=202612250907"></script>
 </body>
 </html>
