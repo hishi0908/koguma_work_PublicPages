@@ -489,6 +489,7 @@
     const vi = $('#vimg'), va = $('#vans');
     if (vi.dataset.id !== cur) { vi.dataset.id = cur; vi.src = thumb(c); vi.classList.add('lo'); va.removeAttribute('src'); va.dataset.id = ''; }
     va.hidden = !(showAns && c.a);
+    fitView();
     $('#vansb').disabled = !c.a;
     $('#vansb').setAttribute('aria-pressed', String(showAns && !!c.a));
     $('#vadd').textContent = inSet ? `セットから外す（${S.items.indexOf(cur) + 1}番目）` : 'セットに入れる';
@@ -517,6 +518,20 @@
   $('#next').onclick = () => step(1);
   $('#vadd').onclick = () => toggle(cur);
   $('#vansb').onclick = () => { showAns = !showAns; renderView(); };
+  function fitView() {
+    const box = $('#vbox'), vi = $('#vimg'), va = $('#vans');
+    const W = box.clientWidth, H = box.clientHeight - 8, two = !va.hidden && va.naturalWidth, pad = 24, gap = 10;
+    const put = (im, w, h) => {
+      if (!im.naturalWidth || w <= pad || h <= pad) return;
+      const s = Math.min((w - pad) / im.naturalWidth, (h - pad) / im.naturalHeight);
+      im.style.width = Math.floor(im.naturalWidth * s + pad) + 'px';
+      im.style.height = Math.floor(im.naturalHeight * s + pad) + 'px';
+    };
+    if (two) { put(vi, (W - gap) * 0.66, H); put(va, (W - gap) * 0.34, H * 0.6); } else put(vi, W, H);
+  }
+  $('#vimg').addEventListener('load', fitView);
+  $('#vans').addEventListener('load', fitView);
+  if (window.ResizeObserver) new ResizeObserver(fitView).observe($('#vbox')); else window.addEventListener('resize', fitView);
   document.addEventListener('keydown', e => {
     if (!$('#done').hidden || !$('#busy').hidden || $('#build').hidden || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1);
