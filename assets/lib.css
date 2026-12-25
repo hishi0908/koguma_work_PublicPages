@@ -238,3 +238,10 @@ tr.blink td:first-child{color:var(--skyd);text-decoration:underline;text-underli
 .bvc span{display:flex;gap:6px;align-items:center;font-size:12px;margin-top:4px}
 .bvc .lv{font-style:normal;font-size:10px;border-radius:4px;padding:0 4px;background:#dceaff;color:#174a8f}.bvc .lv.p1{background:#ffe1e2;color:#a3121a}
 .bvc .dn{font-style:normal;font-size:10px;color:var(--sub)}
+@media(min-width:861px){
+#view{position:relative}
+.vwrap{flex:none;position:static}
+.vimg{overflow:visible}
+#view{padding:4px 54px 8px}.vwrap{padding:0}#prev{left:8px}#next{right:8px}
+.vinfo{flex:1 1 0;min-height:150px;height:auto}
+}
