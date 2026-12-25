@@ -252,7 +252,7 @@
   const S = { day: '', items: [], ans: {}, printed: {} };
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { } };
   const ansOn = id => !!byId[id].a && S.ans[id] !== false;
-  let F = { pub: -1, area: 'すべて', books: new Set(), lv: '', q: '', ans: false, nw: false }, shown = 60, cur = null, showAns = false, viewSeq = 0;
+  let F = { pub: -1, area: 'すべて', books: new Set(), ages: new Set(), lv: '', q: '', ans: false, nw: false }, shown = 60, cur = null, showAns = false, viewSeq = 0;
 
   function setup() {
     B = CAT.books; P = CAT.pubs;
@@ -268,6 +268,9 @@
     $('#loading').hidden = true;
     pubChips(); areaChips();
     F.books = new Set(B.map((b, i) => i));
+    AGES = [...new Set(B.map(b => b.age).filter(Boolean))].sort();
+    F.ages = new Set(AGES);
+    ageBoxes();
     if (matchMedia('(max-width:860px)').matches) $('#bk').open = false;
     bookList();
     $('#f-lv').innerHTML = '<option value="">難しさ: すべて</option>' +
@@ -302,14 +305,14 @@
   function bookList() {
     const cnt = new Array(B.length).fill(0);
     for (const c of C) cnt[c.b]++;
-    const idx = B.map((b, i) => i).filter(i => F.pub < 0 || B[i].pub === F.pub);
+    const idx = B.map((b, i) => i).filter(i => (F.pub < 0 || B[i].pub === F.pub) && (!B[i].age || F.ages.has(B[i].age)));
     const on = idx.filter(i => F.books.has(i)).length;
     $('#bk-n').textContent = on === idx.length ? `全部（${idx.length}冊）` : `${on} / ${idx.length}冊`;
     let html = '', lastPub = null;
     for (const i of idx) {
       const b = B[i];
       if (b.pub !== lastPub) { html += `<div class="bk-pub">${esc((P[b.pub] || {}).name || '')}</div>`; lastPub = b.pub; }
-      html += `<div class="bk-row"><label><input type="checkbox" data-i="${i}"${F.books.has(i) ? ' checked' : ''}><span>${esc((b.no != null ? b.no + ' ' : '') + b.title)}</span><small>${cnt[i]}</small></label><button class="only" data-i="${i}" title="この教材だけ">これだけ</button></div>`;
+      html += `<div class="bk-row"><label><input type="checkbox" data-i="${i}"${F.books.has(i) ? ' checked' : ''}><span>${esc((b.no != null ? b.no + ' ' : '') + b.title)}</span><small class="age">${esc(b.age || '')}</small><small>${cnt[i]}</small></label><button class="only" data-i="${i}" title="この教材だけ">これだけ</button></div>`;
     }
     $('#books').innerHTML = html;
   }
@@ -327,6 +330,29 @@
   $('#bk-all').onclick = () => { B.forEach((b, i) => { if (F.pub < 0 || b.pub === F.pub) F.books.add(i); }); booksChanged(); };
   $('#bk-none').onclick = () => { B.forEach((b, i) => { if (F.pub < 0 || b.pub === F.pub) F.books.delete(i); }); booksChanged(); };
 
+  let AGES = [];
+  function ageBoxes() {
+    $('#f-age').innerHTML = '<span class="sl">対象</span>' + AGES.map(a => `<label class="tg"><input type="checkbox" data-a="${esc(a)}"${F.ages.has(a) ? ' checked' : ''}>${esc(a)}</label>`).join('');
+  }
+  $('#f-age').addEventListener('change', e => {
+    const a = e.target.dataset.a; if (!a) return;
+    if (e.target.checked) F.ages.add(a); else F.ages.delete(a);
+    shown = 60; bookList(); renderGrid();
+  });
+
+  const TSZ = 'ps1_tsz';
+  function setTsz(v) {
+    v = Math.min(260, Math.max(80, Number(v) || 100));
+    $('#grid').style.setProperty('--tw', v + 'px');
+    $('#tsz').value = v;
+    return v;
+  }
+  setTsz(localStorage.getItem(TSZ));
+  $('#tsz').addEventListener('input', e => {
+    const v = setTsz(e.target.value);
+    try { localStorage.setItem(TSZ, String(v)); } catch (err) { }
+  });
+
   function areaChips() {
     const el = $('#f-area');
     const used = new Set(C.map(c => c.ar));
@@ -338,7 +364,7 @@
   function filtered() {
     const q = F.q.trim();
     return C.filter(c => (F.pub < 0 || B[c.b].pub === F.pub) && (F.area === 'すべて' || c.ar === F.area)
-      && F.books.has(c.b) && (!F.lv || c.lv === F.lv) && (!F.ans || c.a) && (!F.nw || !doneN(c))
+      && F.books.has(c.b) && (!B[c.b].age || F.ages.has(B[c.b].age)) && (!F.lv || c.lv === F.lv) && (!F.ans || c.a) && (!F.nw || !doneN(c))
       && (!q || (B[c.b].title + c.gn + c.rd).includes(q)));
   }
   function badges(c, full) {
@@ -362,12 +388,14 @@
     $('#grid').innerHTML = list.slice(0, shown).map(card).join('');
     $('#more').hidden = list.length <= shown;
   }
-  function plan() {
-    const am = document.querySelector('[name=am]:checked').value === 'on';
-    const ra = document.querySelector('[name=ra]:checked').value === 'on';
-    const ans = am ? S.items.filter(ansOn) : [];
-    const reads = ra ? S.items.filter(id => pubOf(byId[id]).read && (byId[id].rd || byId[id].mm)) : [];
-    const probPages = S.items.reduce((n, id) => n + byId[id].p.length, 0);
+  const radio = n => document.querySelector(`[name=${n}]:checked`).value === 'on';
+  function plan(items, am, ra) {
+    items = items || S.items;
+    if (am == null) am = radio('am');
+    if (ra == null) ra = radio('ra');
+    const ans = am ? items.filter(ansOn) : [];
+    const reads = ra ? items.filter(id => pubOf(byId[id]).read && (byId[id].rd || byId[id].mm)) : [];
+    const probPages = items.reduce((n, id) => n + byId[id].p.length, 0);
     return { ans: ans, reads: reads, probPages: probPages, ansSheets: Math.ceil(ans.length / PER_ANS_SHEET) };
   }
   function renderSet() {
@@ -433,7 +461,6 @@
     S.ans = {};
     if (!quiet) A.toast('未実施のページから選び直しました', 'ok', 3000);
   }
-  $('.quick').title = '未実施のページから、今の力に近い難しさで、ジャンルが重ならないように選びます。そのまま「印刷する」を押せば印刷できます。';
   $('#auto').onclick = () => { autoPick(Number(document.querySelector('[name=qn]:checked').value)); renderSet(); renderGrid(); show(S.items[0]); };
   for (const r of document.querySelectorAll('[name=qn]')) r.onchange = () => $('#auto').click();
 
@@ -571,16 +598,16 @@
     return { bytes: await toPng(c), w: c.width, h: c.height };
   }
 
-  async function buildPdf(onStep) {
-    const pl = plan(), day = wd(), lib = window.PDFLib;
+  async function buildPdf(onStep, items, am, ra) {
+    const pl = plan(items, am, ra), day = wd(), lib = window.PDFLib, pv = [];
     if (!lib) throw new Error('PDFの部品が読み込めませんでした。ページを開き直してください');
     onStep('ページを受け取っています…', 0.05);
-    const hi = await hiMany(S.items.slice());
+    const hi = await hiMany(items.slice());
     const pdf = await lib.PDFDocument.create();
     const total = pl.probPages + pl.ansSheets + (pl.reads.length ? 1 : 0);
     let made = 0;
     const tick = () => onStep(`PDFを作っています… ${++made}/${total}枚`, 0.1 + 0.85 * Math.min(1, made / total));
-    for (const [i, id] of S.items.entries()) {
+    for (const [i, id] of items.entries()) {
       const c = byId[id], h = hi[id];
       for (const [j, bytes] of h.p.entries()) {
         const img = c.pt === 'png' ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
@@ -592,10 +619,11 @@
         const lab = await labelPng(`${i + 1}. ${short(c)}${h.p.length > 1 ? `（${j + 1}/${h.p.length}）` : ''}　${day}`);
         const li = await pdf.embedPng(lab.bytes), lh = 3.6 * PT, lw = lab.w * lh / lab.h;
         page.drawImage(li, { x: W - m - lw, y: H - lh - 7 * PT, width: lw, height: lh });
+        pv.push({ land: land, url: URL.createObjectURL(new Blob([bytes], { type: c.pt === 'png' ? 'image/png' : 'image/jpeg' })), label: `${i + 1}. ${short(c)}` });
         tick();
       }
     }
-    const no = id => S.items.indexOf(id) + 1;
+    const no = id => items.indexOf(id) + 1;
     for (let s = 0; s < pl.ans.length; s += PER_ANS_SHEET) {
       const ids = pl.ans.slice(s, s + PER_ANS_SHEET), [c, g] = canvasA4(), m = 10 * MM;
       const top = sheetHeader(g, c, `答え　${day}`), cw = c.width - 2 * m, gap = 4 * MM;
@@ -606,8 +634,9 @@
         g.font = `700 ${3.6 * MM}px ${FONT}`; g.fillText(`${no(id)}. ${short(byId[id])}`, x + 2 * MM, y + 5 * MM);
         if (hi[id].a) fit(g, await bitmap(hi[id].a, 'image/jpeg'), x + 2 * MM, y + 7 * MM, cw - 4 * MM, ch - 9 * MM);
       }
-      const img = await pdf.embedJpg(await toJpeg(c));
+      const jb = await toJpeg(c), img = await pdf.embedJpg(jb);
       pdf.addPage([595, 842]).drawImage(img, { x: 0, y: 0, width: 595, height: 842 });
+      pv.push({ sheet: true, url: URL.createObjectURL(new Blob([jb], { type: 'image/jpeg' })) });
       tick();
     }
     if (pl.reads.length) {
@@ -631,40 +660,71 @@
         y += 3 * MM;
       }
       for (const pc of pages) {
-        const img = await pdf.embedJpg(await toJpeg(pc));
+        const jb = await toJpeg(pc), img = await pdf.embedJpg(jb);
         pdf.addPage([595, 842]).drawImage(img, { x: 0, y: 0, width: 595, height: 842 });
+        pv.push({ sheet: true, url: URL.createObjectURL(new Blob([jb], { type: 'image/jpeg' })) });
       }
       tick();
     }
     onStep('仕上げています…', 0.97);
     const bytes = await pdf.save();
-    return { blob: new Blob([bytes], { type: 'application/pdf' }), pages: pdf.getPageCount(), pl: pl };
+    return { blob: new Blob([bytes], { type: 'application/pdf' }), pages: pdf.getPageCount(), pl: pl, pv: pv };
   }
 
-  let last = null;
-  $('#go').onclick = async () => {
-    const b = $('#go');
-    if (b.disabled || !S.items.length) return;
-    b.disabled = true;
+  let last = null, ctx = null, pvUrls = [];
+  function openPreview(items, fromSet) {
+    if (!items.length) return;
+    ctx = { items: items.slice(), fromSet: !!fromSet };
+    const hasAns = items.some(id => byId[id].a), hasRead = items.some(id => pubOf(byId[id]).read && (byId[id].rd || byId[id].mm));
+    const am = fromSet ? radio('am') : true, ra = fromSet ? radio('ra') : true;
+    document.querySelector(`[name=pam][value=${am ? 'on' : 'off'}]`).checked = true;
+    document.querySelector(`[name=pra][value=${ra ? 'on' : 'off'}]`).checked = true;
+    $('#pv-am').hidden = !hasAns;
+    $('#pv-ra').hidden = !hasRead;
+    $('#pv-pages').innerHTML = '';
+    $('#done').hidden = false;
+    rebuild();
+  }
+  let building = false;
+  async function rebuild() {
+    if (!ctx || building) return;
+    building = true;
     $('#busy').hidden = false;
+    for (const b of document.querySelectorAll('#done button,#done input')) b.disabled = true;
     const step = (t, f) => { $('#busy-t').textContent = t; $('#busy-bar').style.width = Math.round(f * 100) + '%'; };
     try {
-      const r = await buildPdf(step);
+      const r = await buildPdf(step, ctx.items, radio('pam'), radio('pra'));
       if (last && last.url) URL.revokeObjectURL(last.url);
-      last = { blob: r.blob, url: URL.createObjectURL(r.blob), name: `プリント_${$('#day').value || todayIso()}.pdf`, ids: S.items.slice() };
+      for (const u of pvUrls) URL.revokeObjectURL(u);
+      pvUrls = r.pv.map(x => x.url);
+      last = { blob: r.blob, url: URL.createObjectURL(r.blob), name: `プリント_${$('#day').value || todayIso()}.pdf`, ids: ctx.items.slice() };
       const parts = [`問題 ${r.pl.probPages}枚`];
       if (r.pl.ansSheets) parts.push(`答え ${r.pl.ansSheets}枚`);
       if (r.pl.reads.length) parts.push('読み上げ文');
       $('#done-s').textContent = `A4 で ${r.pages}枚（${parts.join('・')}）`;
-      $('#busy').hidden = true;
-      $('#done').hidden = false;
-      $('#d-print').focus();
+      $('#pv-pages').innerHTML = r.pv.map((x, i) => x.sheet
+        ? `<div class="pvp"><img src="${x.url}" alt=""><span class="pvn">${i + 1}</span></div>`
+        : `<div class="pvp${x.land ? ' land' : ''}"><div class="pvi"><img src="${x.url}" alt=""></div><span class="pvl">${esc(x.label)}</span><span class="pvn">${i + 1}</span></div>`).join('');
     } catch (e) {
-      $('#busy').hidden = true;
       A.toast('PDFを作れませんでした: ' + (e && e.message || e), 'err', 6000);
+      if (!last || !pvUrls.length) $('#done').hidden = true;
     } finally {
-      b.disabled = !S.items.length;
+      building = false;
+      $('#busy').hidden = true;
+      for (const b of document.querySelectorAll('#done button,#done input')) b.disabled = false;
     }
+  }
+  for (const r of document.querySelectorAll('[name=pam],[name=pra]')) r.onchange = () => {
+    if (ctx && ctx.fromSet) {
+      document.querySelector(`[name=am][value=${radio('pam') ? 'on' : 'off'}]`).checked = true;
+      document.querySelector(`[name=ra][value=${radio('pra') ? 'on' : 'off'}]`).checked = true;
+      renderSet();
+    }
+    rebuild();
+  };
+  $('#go').onclick = () => {
+    if ($('#go').disabled || !S.items.length) return;
+    openPreview(S.items, true);
   };
   function markPrinted() {
     if (!last) return;
@@ -707,7 +767,7 @@
   function renderList() {
     const g = {};
     for (const c of C) {
-      const x = g[c.b] || (g[c.b] = { b: B[c.b], n: 0, a: 0, done: 0, ok: 0, genres: new Set(), areas: new Set() });
+      const x = g[c.b] || (g[c.b] = { bi: c.b, b: B[c.b], n: 0, a: 0, done: 0, ok: 0, genres: new Set(), areas: new Set() });
       x.n++; x.a += c.a ? 1 : 0; x.done += doneN(c) > 0 ? 1 : 0; x.ok += okN(c) > 0 ? 1 : 0; x.genres.add(c.gn); x.areas.add(c.ar);
     }
     const rows = Object.values(g), tot = k => rows.reduce((s, r) => s + r[k], 0);
@@ -724,17 +784,72 @@
       const head = `<tr class="pub"><td colspan="7">${esc(P[pi].name)}（${rs.length}冊・${rs.reduce((s, r) => s + r.n, 0)}ページ${ms.length ? `。全${rs.length + ms.length}冊のうち、未所持 ${ms.length}冊` : ''}）</td></tr>`;
       return head + all.map(x => x.m ? missRow(x.m) : rowOf(x.r)).join('');
     };
-    const rowOf = r => `<tr>
+    const rowOf = r => `<tr class="blink" data-b="${r.bi}" tabindex="0" title="ページの一覧を開く">
         <td data-l="教材"><b>${esc((r.b.no != null ? r.b.no + ' ' : '') + r.b.title)}</b></td><td data-l="分野">${esc([...r.areas].join('・'))}</td>
         <td data-l="ジャンル">${esc([...r.genres].slice(0, 4).join('・'))}${r.genres.size > 4 ? ' ほか' : ''}</td>
         <td data-l="対象">${esc(r.b.age)}</td><td class="n" data-l="ページ">${r.n}</td>
         <td class="n" data-l="答え">${r.a === r.n ? '全部' : r.a ? r.a + '/' + r.n : '無し'}</td>
         <td class="n" data-l="実施">${r.done}/${r.n}<span class="bar"><i style="width:${Math.round(r.done / r.n * 100)}%"></i></span></td></tr>`;
     $('#list').innerHTML = `<h2>教材は ${rows.length}冊・${C.length}ページ。答え付きは ${tot('a')}ページ</h2>
-      <p class="note">「実施」は、毎週の問題集で1回以上出たページの数です。</p>
+      <p class="note">教材の行を押すと、その教材のページの一覧が開き、ページを選んで印刷できます。「実施」は、毎週の問題集で1回以上出たページの数です。</p>
       <div class="kpi">${P.map((p, i) => `<div><b>${rows.filter(r => r.b.pub === i).length}冊</b>${esc(p.name)}</div>`).join('')}${miss.length ? `<div class="kmiss"><b>${miss.length}冊</b>未所持</div>` : ''}<div><b>${tot('done')}</b>実施済みページ</div><div><b>${C.length - tot('done')}</b>未実施のページ</div></div>
       <div class="scroll"><table class="stack"><thead><tr><th>教材</th><th>分野</th><th>ジャンル</th><th>対象</th><th>ページ</th><th>答え</th><th>実施</th></tr></thead><tbody>${P.map((p, i) => sec(i)).join('')}</tbody></table></div>`;
   }
+
+  let BV = null;
+  function openBook(bi) {
+    const b = B[bi], items = C.filter(c => c.b === bi);
+    BV = { bi: bi, sel: new Set() };
+    $('#list').innerHTML = `<div class="bv">
+      <button class="ghost bv-back" id="bv-back">‹ 教材の一覧へ戻る</button>
+      <h2>${esc((P[b.pub] || {}).name + ' ' + (b.no != null ? b.no + ' ' : '') + b.title)}</h2>
+      <p class="note">${esc([b.age, items.length + 'ページ', items.filter(c => c.a).length ? '答えあり' : '答え無し'].filter(Boolean).join('・'))}。印刷したいページに印を付けてください。</p>
+      <div class="bv-bar"><button class="ghost" id="bv-all">全部選ぶ</button><button class="ghost" id="bv-none">全部外す</button>
+        <span id="bv-n"></span><span class="sp"></span>
+        <button class="ghost" id="bv-add">今日のセットに入れる</button><button class="go" id="bv-print">選んだページを印刷</button></div>
+      <div class="bv-grid" id="bv-grid">${items.map(c => `<label class="bvc" data-id="${esc(c.id)}" title="${esc(c.rd)}"><input type="checkbox" data-id="${esc(c.id)}"><img src="${thumb(c)}" alt="" loading="lazy"><span>${esc(short(c).replace(/^.* (?=(p|問)\d+$)/, ''))}<i class="lv p${b.pub}">${esc(lvShort(c).slice(0, 2))}</i>${doneN(c) ? '<i class="dn">実施済み</i>' : ''}</span></label>`).join('')}</div></div>`;
+    bvCount();
+    $('#list').scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
+  function bvCount() {
+    const n = BV ? BV.sel.size : 0;
+    $('#bv-n').textContent = n ? `${n}ページ選択中` : 'まだ選んでいません';
+    $('#bv-print').disabled = !n;
+    $('#bv-add').disabled = !n;
+    for (const el of document.querySelectorAll('#bv-grid .bvc')) {
+      const on = BV.sel.has(el.dataset.id);
+      el.classList.toggle('on', on);
+      el.querySelector('input').checked = on;
+    }
+  }
+  const bvIds = () => C.filter(c => c.b === BV.bi && BV.sel.has(c.id)).map(c => c.id);
+  $('#list').addEventListener('click', e => {
+    const row = e.target.closest('tr.blink');
+    if (row) return openBook(Number(row.dataset.b));
+    if (!BV) return;
+    const id = e.target.id;
+    if (id === 'bv-back') { BV = null; renderList(); return; }
+    if (id === 'bv-all') { C.filter(c => c.b === BV.bi).forEach(c => BV.sel.add(c.id)); return bvCount(); }
+    if (id === 'bv-none') { BV.sel.clear(); return bvCount(); }
+    if (id === 'bv-print') return openPreview(bvIds(), false);
+    if (id === 'bv-add') {
+      const add = bvIds().filter(x => !S.items.includes(x));
+      S.items = S.items.concat(add);
+      renderSet(); renderGrid();
+      A.toast(add.length ? `今日のセットに ${add.length}ページ入れました` : '既にセットに入っています', 'ok', 3000);
+    }
+  });
+  $('#list').addEventListener('change', e => {
+    const id = e.target.dataset && e.target.dataset.id;
+    if (!BV || !id) return;
+    if (e.target.checked) BV.sel.add(id); else BV.sel.delete(id);
+    bvCount();
+  });
+  $('#list').addEventListener('keydown', e => {
+    const row = e.target.closest && e.target.closest('tr.blink');
+    if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openBook(Number(row.dataset.b)); }
+  });
 
   function tab(t) {
     $('#t-build').setAttribute('aria-selected', String(t === 'build'));
