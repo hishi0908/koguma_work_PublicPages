@@ -520,7 +520,8 @@
   $('#vansb').onclick = () => { showAns = !showAns; renderView(); };
   function fitView() {
     const box = $('#vbox'), vi = $('#vimg'), va = $('#vans');
-    const W = box.clientWidth, H = box.clientHeight - 8, two = !va.hidden && va.naturalWidth, pad = 24, gap = 10;
+    const wide = matchMedia('(min-width:861px)').matches, view = $('#view');
+    const W = box.clientWidth, H = wide ? view.clientHeight - $('.vbar').offsetHeight - 150 - 30 : box.clientHeight - 8, two = !va.hidden && va.naturalWidth, pad = 24, gap = 10;
     const put = (im, w, h) => {
       if (!im.naturalWidth || w <= pad || h <= pad) return;
       const s = Math.min((w - pad) / im.naturalWidth, (h - pad) / im.naturalHeight);
@@ -528,10 +529,12 @@
       im.style.height = Math.floor(im.naturalHeight * s + pad) + 'px';
     };
     if (two) { put(vi, (W - gap) * 0.66, H); put(va, (W - gap) * 0.34, H * 0.6); } else put(vi, W, H);
+    const nt = wide ? Math.round($('.vbar').offsetHeight + 8 + H / 2) + 'px' : '';
+    $('#prev').style.top = nt; $('#next').style.top = nt;
   }
   $('#vimg').addEventListener('load', fitView);
   $('#vans').addEventListener('load', fitView);
-  if (window.ResizeObserver) new ResizeObserver(fitView).observe($('#vbox')); else window.addEventListener('resize', fitView);
+  if (window.ResizeObserver) { const ro = new ResizeObserver(fitView); ro.observe($('#view')); ro.observe($('#vbox')); } else window.addEventListener('resize', fitView);
   document.addEventListener('keydown', e => {
     if (!$('#done').hidden || !$('#busy').hidden || $('#build').hidden || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1);
