@@ -5,7 +5,7 @@
   const esc = K.escapeHtml;
   const SCORE = { '○': 1, '△': 0.5, '×': 0 };
 
-  const S = { week: null, admin: null, pending: null, form: null, bk: { view: 'owned', sort: 'no' } };
+  const S = { week: null, admin: null, pending: null, form: null, bk: { view: 'owned', sort: 'no', ageOff: {} } };
 
   function pct(x) { return x == null ? '—' : Math.round(x * 100) + '%'; }
 
@@ -311,32 +311,52 @@
     bindGrowth();
   }
 
+  function progress(b) {
+    const total = b.problems || 0;
+    const mst = b.mastered || 0;
+    const done = Math.max(mst, b.tried == null ? b.shown || 0 : b.tried);
+    return { total: total, mst: mst, prac: done - mst, none: Math.max(0, total - done) };
+  }
+  function progressText(p) { return `習得 ${p.mst}・練習中 ${p.prac}・まだ ${p.none}`; }
+  function stackBar(p, name) {
+    const seg = (cls, n) => (n ? `<i class="${cls}" style="flex-grow:${n}"></i>` : '');
+    const t = `${name} 全${p.total}問: ${progressText(p)}`;
+    return `<div class="st-bar" role="img" aria-label="${esc(t)}" title="${esc(t)}">${seg('st-m', p.mst)}${seg('st-p', p.prac)}${seg('st-n', p.none)}</div>`;
+  }
+
   function renderUnits() {
     const el = $('sec-units');
     const a = S.admin;
-    const weakThis = new Set((a.weak.this_week || []).map(w => w.unit));
+    const items = (a.books || []).filter(b => b.owned).concat(a.extra_books || [])
+      .map((b, i) => ({ i: i, no: b.no, title: b.title, p: progress(b) }));
+    if (!items.length) { el.hidden = true; return; }
+    const last = (a.units || []).reduce((m, u) => (u.last_date > m ? u.last_date : m), '');
+    const sum = items.reduce((s, x) => {
+      ['total', 'mst', 'prac', 'none'].forEach(k => { s[k] += x.p[k]; });
+      return s;
+    }, { total: 0, mst: 0, prac: 0, none: 0 });
+    const r = (x, k) => x.p[k] / (x.p.total || 1);
+    const started = items.filter(x => x.p.mst + x.p.prac > 0);
+    const yet = items.filter(x => x.p.mst + x.p.prac === 0);
+    if (S.pgSort !== 'no') started.sort((x, y) => r(y, 'mst') - r(x, 'mst') || r(y, 'prac') - r(x, 'prac') || x.i - y.i);
+    const row = x => `<div class="st-name ${x.no ? 'st-ind' : ''}">${x.no ? `<span class="st-no">${x.no}</span>` : ''}${esc(x.title)}</div>${stackBar(x.p, x.title)}
+      <span class="st-v">${x.p.mst}</span><span class="st-v">${x.p.prac}</span><span class="st-v">${x.p.none}</span>`;
+    const head = `<div></div><div></div><span class="st-h"><i class="st-m"></i>習得</span><span class="st-h"><i class="st-p"></i>練習中</span><span class="st-h"><i class="st-n"></i>まだ</span>`;
+    const tab = (v, t) => `<label class="chip"><input type="radio" name="pgsort" data-pgsort="${v}" ${(S.pgSort || 'rate') === v ? 'checked' : ''}><span>${t}</span></label>`;
     const weakNext = a.weak.next_week || [];
-    const weakNextSet = new Set(weakNext.map(w => w.unit));
-    const units = a.units || [];
-    const recent = units.filter(u => u.n_recent > 0);
-    const old = units.filter(u => !u.n_recent);
-    const tag = u => (weakThis.has(u.unit) || weakNextSet.has(u.unit)) ? '<span class="tag-weak">⚠ 苦手</span>' : '';
-    const mst = u => (u.problems ? `・習得 ${u.mastered || 0}/${u.problems}` : '');
-    const row = u => meterRow(
-      `${esc(u.unit)}${tag(u)}<small>${u.age}・直近 ${u.n_recent}問${mst(u)}</small>`,
-      u.rate_recent, pct(u.rate_recent), { aria: `${u.unit} 正答率 ${pct(u.rate_recent)}` });
-    const rowOld = u => meterRow(
-      `${esc(u.unit)}<small>${u.age}・前回 ${K.mmdd(u.last_date)}・全部で ${u.n_all}問${mst(u)}</small>`,
-      u.rate_all, pct(u.rate_all), { aria: `${u.unit} これまでの正答率 ${pct(u.rate_all)}` });
-    const weakText = weakNext.length
-      ? weakNext.map(w => `${esc(w.unit)}（${w.rate_pct}%・${w.n}問）`).join('、')
-      : 'なし';
     el.innerHTML = `
-      <h2>単元ごとのでき（直近4週間）</h2>
-      <p class="sub">正答率の低い順。<span class="tag-weak">⚠ 苦手</span> は、多めに出している（または次の週に多めに出す）単元です。${a.mastery_text ? `<br>習得 = 習得した問題の数／問題の数（${esc(a.mastery_text)}。習得した問題は復習に出ません）。` : ''}</p>
-      <div class="weak-line">次の週に多めに出す予定の苦手な単元: ${weakText}</div>
-      <div class="meters">${recent.map(row).join('') || '<div class="m-name">直近4週間の記録がありません</div><div></div><div></div>'}</div>
-      ${old.length ? `<details class="more"><summary>最近やっていない単元（${old.length}）</summary><div class="meters">${old.map(rowOld).join('')}</div></details>` : ''}`;
+      <h2>冊子ごとの習得状況</h2>
+      <p class="sub">これまでの全期間${last ? `（${K.mmdd(last)} までの記録）` : ''}。数字は問題数。<br>
+        練習中 = 採点したが、まだ習得していない問題。${a.mastery_text ? `<br>${esc(a.mastery_text)}。` : ''}</p>
+      <div class="st-grid st-sum">${head}<div class="st-name">全${items.length}冊</div>${stackBar(sum, '全体')}
+        <span class="st-v">${sum.mst}</span><span class="st-v">${sum.prac}</span><span class="st-v">${sum.none}</span></div>
+      <div class="f-row st-sort"><span class="lbl">並び</span><div class="chips">${tab('rate', '習得の多い順')}${tab('no', '番号')}</div></div>
+      <div class="st-grid">${started.map(row).join('')}</div>
+      ${yet.length ? `<details class="more" ${S.pgOpen ? 'open' : ''}><summary>まだ始めていない冊子（${yet.length}冊）</summary><div class="st-grid">${yet.map(row).join('')}</div></details>` : ''}
+      ${weakNext.length ? `<div class="weak-line st-weak">次の週に多めに出す苦手な単元: ${weakNext.map(w => `${esc(w.unit)}（${w.rate_pct}%・${w.n}問）`).join('、')}</div>` : ''}`;
+    el.querySelectorAll('input[data-pgsort]').forEach(x => { x.onchange = () => { S.pgSort = x.dataset.pgsort; renderUnits(); }; });
+    const d = el.querySelector('details');
+    if (d) d.ontoggle = () => { S.pgOpen = d.open; };
   }
 
   const NUM_FIELDS = {
@@ -563,17 +583,15 @@
       ${b.weak ? '<span class="tag-weak">⚠ 苦手</span>' : ''}${b.owned ? '' : '<span class="tag-nown">未所持</span>'}</div>`;
     const meta = `${esc(b.area)}・${esc(b.age)}`;
     if (!b.owned) return `<div class="${cls}" data-no="${b.no}">${head}<div class="bk-sub">${meta}</div></div>`;
-    const shown = b.problems ? b.shown / b.problems : 0;
-    const mst = b.problems ? b.mastered / b.problems : 0;
+    const pg = progress(b);
     const rate = b.n_recent ? `直近 ${pct(b.rate_recent)}（${b.n_recent}問）` : b.n_all ? `累計 ${pct(b.rate_all)}` : '記録なし';
     const wp = b.weak_page_count
       ? `・<span class="bk-weak">苦手頁 ${b.weak_pages.map(p => 'p' + p).join(' ')}</span>` : '';
     const seg = LV.map(l => `<label class="seg-i"><input type="radio" name="bk${b.no}" data-bk="${b.no}" value="${l}" ${cur === l ? 'checked' : ''}>
       <span>${LV_LABEL[l]}</span></label>`).join('');
     return `<div class="${cls}" data-no="${b.no}">${head}
-      <div class="bk-sub">${meta}・出題 ${b.shown}/${b.problems}・習得 ${b.mastered}・${rate}${wp}</div>
-      <div class="bk-line"><div class="bk-bar" role="img" aria-label="${esc(b.title)} 出題 ${b.shown}/${b.problems}問 習得 ${b.mastered}問">
-        <div class="bk-shown" style="width:${(shown * 100).toFixed(1)}%"></div><div class="bk-mst" style="width:${(mst * 100).toFixed(1)}%"></div></div>
+      <div class="bk-sub">${meta}・習得 ${pg.mst}/${pg.total}・${rate}${wp}</div>
+      <div class="bk-line">${stackBar(pg, b.title)}
       <div class="seg" role="radiogroup" aria-label="${esc(b.title)}の出し方">${seg}</div></div></div>`;
   }
 
@@ -585,9 +603,12 @@
     const nOften = owned.filter(b => lv[String(b.no)] === 'often').length;
     const nOff = owned.filter(b => lv[String(b.no)] === 'off').length;
     let list = S.bk.view === 'owned' ? owned : S.bk.view === 'nown' ? all.filter(b => !b.owned) : all.slice();
+    const ages = [...new Set(list.map(b => b.age).filter(Boolean))].sort();
+    list = list.filter(b => !S.bk.ageOff[b.age]);
     const rk = b => (b.n_recent ? b.rate_recent : b.n_all ? b.rate_all : 9);
+    const pr = b => { if (!b.owned) return 9; const p = progress(b); return (p.mst + p.prac) / (p.total || 1); };
     if (S.bk.sort === 'weak') list.sort((x, y) => (y.weak - x.weak) || (rk(x) - rk(y)) || (x.no - y.no));
-    else if (S.bk.sort === 'progress') list.sort((x, y) => (x.owned ? x.shown / (x.problems || 1) : 9) - (y.owned ? y.shown / (y.problems || 1) : 9) || (x.no - y.no));
+    else if (S.bk.sort === 'progress') list.sort((x, y) => pr(x) - pr(y) || (x.no - y.no));
     else list.sort((x, y) => x.no - y.no);
     const tab = (k, t, v) => `<label class="chip"><input type="radio" name="${k}" data-${k}="${v}" ${S.bk[k] === v ? 'checked' : ''}><span>${t}</span></label>`;
     const pendBk = S.pending && S.pending.changes && 'book_levels' in S.pending.changes;
@@ -595,15 +616,17 @@
       <h2>冊子（全${all.length}冊）</h2>
       <p class="sub">冊子毎に出題方法を選択。「よく出す」は週に数日1問追加（同じジャンル内でも優先）、「出す」は通常通り、「出さない」は出題対象外。
         保存した設定は次の土曜朝の問題集から反映。<br>
-        棒は進捗（淡色 = 出題済、濃色 = 習得済）。<span class="tag-weak">⚠ 苦手</span> は直近4週間の正答率が低い冊子、苦手頁は最後の結果が △× の頁。</p>
+        棒の色は「冊子ごとの習得状況」と同じ。<span class="tag-weak">⚠ 苦手</span> は直近4週間の正答率が低い冊子、苦手頁は最後の結果が △× の頁。</p>
       <div class="bk-kpi">手持ち ${owned.length} / ${all.length}冊・よく出す ${nOften}・出さない ${nOff}</div>
       ${pendBk ? '<div class="pending-box">冊子の出題方法に反映待ちの変更あり（次の土曜朝から反映）</div>' : ''}
       <div class="f-row"><span class="lbl">表示</span><div class="chips">${tab('view', '手持ち', 'owned')}${tab('view', '未所持', 'nown')}${tab('view', '全部', 'all')}</div></div>
+      <div class="f-row"><span class="lbl">対象</span><div class="chips">${ages.map(g => `<label class="chip"><input type="checkbox" data-age="${esc(g)}" ${S.bk.ageOff[g] ? '' : 'checked'}><span>${esc(g)}</span></label>`).join('')}</div><span class="sum">${list.length}冊</span></div>
       <div class="f-row"><span class="lbl">並び</span><div class="chips">${tab('sort', '番号', 'no')}${tab('sort', '苦手順', 'weak')}${tab('sort', '進捗の少ない順', 'progress')}</div></div>
       <div class="bk-list">${list.map(bookRow).join('') || '<p class="sub">ありません</p>'}</div>
       <div class="actions"><button class="primary" id="bk-save-btn">冊子の出題方法を保存（次の土曜から）</button></div>
       <div class="msg" id="bk-save-msg"></div>`;
     el.querySelectorAll('input[data-view]').forEach(r => { r.onchange = () => { S.bk.view = r.dataset.view; renderBooks(); }; });
+    el.querySelectorAll('input[data-age]').forEach(r => { r.onchange = () => { S.bk.ageOff[r.dataset.age] = !r.checked; renderBooks(); }; });
     el.querySelectorAll('input[data-sort]').forEach(r => { r.onchange = () => { S.bk.sort = r.dataset.sort; renderBooks(); }; });
     renderBooksBind();
     $('bk-save-btn').onclick = () => save(diffChanges(S.form), null, 'bk');
@@ -707,7 +730,7 @@
       <section class="sec" id="sec-week"><h2>今週</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-print"><h2>印刷</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-weeks"><h2>成長の推移</h2><p class="sub">読み込み中…</p></section>
-      <section class="sec" id="sec-units"><h2>単元ごとのでき</h2><p class="sub">読み込み中…</p></section>
+      <section class="sec" id="sec-units"><h2>冊子ごとの習得状況</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-books" hidden><h2>冊子</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-settings"><h2>問題の出し方</h2><p class="sub">読み込み中…</p></section>`;
   }
