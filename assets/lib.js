@@ -3,7 +3,7 @@
 
   const A = window.App;
   if (!A || !A.conn) return;
-  if (!document.getElementById('side')) {
+  if (!document.getElementById('tsz')) {
     if (sessionStorage.getItem('ps1_rl') !== '1') {
       sessionStorage.setItem('ps1_rl', '1');
       fetch(location.pathname, { cache: 'reload' }).catch(() => {}).then(() => location.reload());
