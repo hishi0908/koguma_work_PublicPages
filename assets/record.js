@@ -22,11 +22,20 @@
     extraBooks: [],
     bookOf: new Map(),
     booksOpen: false,
+    kanji: {},
+    reports: null,
   };
 
   const SW_KEY = 'sw1';
   const RS_KEY = 'rs1';
   const RS = ['m', 'l', 'xl'];
+  const WR_KEY = 'wr1';
+  const KJ_KEY = 'kj1';
+  const FLIP_KEY = 'fl1';
+  const REASONS = ['印字ミス', 'スキャン不良', '答えの間違い', 'その他'];
+  try { state.kanji = JSON.parse(localStorage.getItem(KJ_KEY) || '{}') || {}; } catch (e) { state.kanji = {}; }
+
+  function keyOf(it) { return it.unit + '|' + it.page; }
 
   const TODAY_ISO = K.iso(new Date());
 
@@ -118,15 +127,29 @@
     if (isNone) {
       const why = (it.answer || '').replace(/^回答なし[:：]?\s*/, '');
       return `<div class="ans none">
-        <div class="ans-head"><span class="ans-label">こたえ</span></div>
+        <div class="ans-head"><span class="ans-label">答え</span></div>
         <div class="none-body"><div class="big">回答なし</div>${why ? `<div class="why">${K.escapeHtml(why)}</div>` : ''}</div>
       </div>`;
     }
     const src = `https://drive.google.com/thumbnail?id=${encodeURIComponent(it.answer)}&sz=w1200`;
     return `<div class="ans">
-      <div class="ans-head"><span class="ans-label">こたえ</span><span class="ans-src">回答ページ P.${K.escapeHtml(it.page)}・タップで拡大</span></div>
-      <div class="ans-img"><img src="${src}" alt="P.${K.escapeHtml(it.page)} のこたえ" loading="lazy"></div>
+      <div class="ans-head"><span class="ans-label">答え</span><span class="ans-src">P.${K.escapeHtml(it.page)}・タップで拡大</span><button class="flip-btn" type="button">${flipInner()}</button></div>
+      <div class="ans-img"><img src="${src}" alt="P.${K.escapeHtml(it.page)} の答え" loading="lazy"></div>
     </div>`;
+  }
+
+  function flipOn() { return K.pref(FLIP_KEY, '0') === '1'; }
+  function flipInner() {
+    return `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>${flipOn() ? '元に戻す' : '上下反転'}`;
+  }
+  function flipApply() {
+    const on = flipOn();
+    document.body.classList.toggle('flip', on);
+    document.querySelectorAll('.flip-btn').forEach(b => { b.innerHTML = flipInner(); b.setAttribute('aria-pressed', String(on)); });
+  }
+  function flipNext() {
+    K.setPref(FLIP_KEY, flipOn() ? '0' : '1');
+    flipApply();
   }
 
   function pastAll(it) {
@@ -195,13 +218,36 @@
 
   function catCls(c) { return c === '新' ? 'shin' : c === '復' ? 'fuku' : 'ho'; }
 
+  function readText(it) {
+    const raw = String(it.read || '').trim();
+    if (!raw || K.pref(WR_KEY, 'k') === 'h') return raw;
+    return String(state.kanji[keyOf(it)] || raw).trim();
+  }
+
+  function refreshRead() {
+    const day = state.days[state.dateIdx];
+    if (!day) return;
+    for (const it of day.items) {
+      const el = document.getElementById('read-' + it.id);
+      const t = readText(it);
+      if (el && el.textContent !== t) el.textContent = t;
+    }
+  }
+
+  function setKanji(ad) {
+    if (!ad.read_kanji || typeof ad.read_kanji !== 'object') return;
+    state.kanji = ad.read_kanji;
+    K.setPref(KJ_KEY, JSON.stringify(state.kanji));
+    refreshRead();
+  }
+
   function readHtml(it) {
-    const read = String(it.read || '').trim();
+    const read = readText(it);
     const memo = String(it.memo || '').trim();
     if (!read && !memo) return '';
     return `<div class="read">
-      <div class="read-head"><span class="read-label">よみあげ</span><button class="rs-btn" type="button" aria-label="文字の大きさを変える">文字 ${rsLabel()}</button></div>
-      ${read ? `<div class="read-body">${K.escapeHtml(read)}</div>` : ''}
+      <div class="read-head"><span class="read-label">読み上げ</span><button class="rs-btn" type="button" aria-label="文字の大きさを変える">文字 ${rsLabel()}</button></div>
+      ${read ? `<div class="read-body" id="read-${K.escapeHtml(it.id)}">${K.escapeHtml(read)}</div>` : ''}
       ${memo ? `<div class="read-memo">${K.escapeHtml(memo)}</div>` : ''}
     </div>`;
   }
@@ -361,6 +407,8 @@
       const r = await K.get('get_admin');
       const ad = (r && r.ok && r.admin_data) || {};
       setBooks(ad);
+      setKanji(ad);
+      setReports(r && r.reports);
       const ex = ad.explain;
       state.explain = (ex && ex.genres) ? ex : 'none';
     } catch (e) {
@@ -552,6 +600,125 @@
     }
   }
 
+  function setReports(v) {
+    state.reports = v && typeof v === 'object' ? v : null;
+    refreshReports();
+  }
+
+  function reportInner(it) {
+    if (!state.reports) return '';
+    const id = K.escapeHtml(it.id);
+    const rp = state.reports[keyOf(it)];
+    if (!rp) return `<div class="rp-row"><button class="rp-ask" type="button" data-rp="${id}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h13l-3 4.5L18 13H5"/></svg>問題の不備を報告</button></div>`;
+    return `<div class="rp-done"><span>報告済み${rp.reason ? `（${K.escapeHtml(rp.reason)}）` : ''}。次に作る週から出ません</span><button class="rp-undo" type="button" data-rpu="${id}">取り消す</button></div>`;
+  }
+
+  function bindReports(root) {
+    root.querySelectorAll('[data-rp]').forEach(b => { b.onclick = () => openReport(b.dataset.rp); });
+    root.querySelectorAll('[data-rpu]').forEach(b => { b.onclick = () => undoReport(b); });
+  }
+
+  function refreshReports() {
+    const day = state.days[state.dateIdx];
+    if (!day) return;
+    for (const it of day.items) {
+      const el = document.getElementById('rp-' + it.id);
+      if (el) { el.innerHTML = reportInner(it); bindReports(el); }
+    }
+  }
+
+  async function sendReport(it, on, reason) {
+    const r = await K.post('save_report', { key: keyOf(it), on: on, reason: reason || '' });
+    if (!r || !r.ok) throw new Error(K.errorText(r && r.error));
+    setReports(r.reports || {});
+  }
+
+  async function undoReport(btn) {
+    const it = state.items.find(x => x.id === btn.dataset.rpu);
+    if (!it) return;
+    btn.disabled = true;
+    K.toast('保存中…');
+    try {
+      await sendReport(it, false);
+      K.toast('取り消しました', 'ok', 1500);
+    } catch (e) {
+      btn.disabled = false;
+      K.toast(`取り消せませんでした（${e.message}）`, 'err', 6000);
+    }
+  }
+
+  function openReport(id) {
+    const it = state.items.find(x => x.id === id);
+    if (!it) return;
+    const b = state.bookOf.get(it.unit);
+    const back = document.activeElement;
+    let why = '';
+    let busy = false;
+    const box = document.createElement('div');
+    box.className = 'rp-back';
+    box.innerHTML = `<div class="rp-box" role="dialog" aria-modal="true" aria-label="報告の確認">
+        <div class="rp-q">この問題を今後の出題から除きますか？</div>
+        <div class="rp-what">${b ? `冊子${K.escapeHtml(b.no)} ${K.escapeHtml(b.title)}` : K.escapeHtml(it.unit)} P.${K.escapeHtml(it.page)}</div>
+        <div class="rp-lbl">理由（選ばなくても報告できます）</div>
+        <div class="rp-whys">${REASONS.map(n => `<button type="button" class="rp-why" aria-pressed="false">${n}</button>`).join('')}</div>
+        <div class="rp-note">次に作る週から出なくなります。今週の問題集はそのままです。設定画面でいつでも戻せます。</div>
+        <div class="rp-err" role="alert"></div>
+        <div class="rp-act"><button type="button" class="rp-no">やめる</button><button type="button" class="rp-yes">報告して除く</button></div>
+      </div>`;
+    const yes = box.querySelector('.rp-yes');
+    const whys = [...box.querySelectorAll('.rp-why')];
+    whys.forEach(w => {
+      w.onclick = () => {
+        why = why === w.textContent ? '' : w.textContent;
+        whys.forEach(x => x.setAttribute('aria-pressed', String(x.textContent === why)));
+      };
+    });
+    const onKey = ev => {
+      if (ev.key === 'Escape') { close(); return; }
+      if (ev.key !== 'Tab') return;
+      const f = [...box.querySelectorAll('button:not(:disabled)')];
+      const first = f[0], last = f[f.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+    };
+    const onPop = () => close(true);
+    function close(fromPop) {
+      if (!box.isConnected) return;
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', onPop);
+      box.remove();
+      document.body.classList.remove('kv-on');
+      if (fromPop !== true && history.state && history.state.rp) history.back();
+      if (back && back.isConnected) back.focus({ preventScroll: true });
+    }
+    box.onclick = ev => { if (ev.target === box && !busy) close(); };
+    box.querySelector('.rp-no').onclick = () => close();
+    yes.onclick = async () => {
+      if (busy) return;
+      busy = true;
+      yes.disabled = true;
+      yes.textContent = '保存中…';
+      try {
+        await sendReport(it, true, why);
+        close();
+        K.toast('報告しました', 'ok', 1500);
+      } catch (e) {
+        busy = false;
+        yes.disabled = false;
+        yes.textContent = '報告して除く';
+        const msg = `報告できませんでした（${e.message}）`;
+        if (box.isConnected) box.querySelector('.rp-err').textContent = msg;
+        else K.toast(msg, 'err', 6000);
+      }
+    };
+    document.body.appendChild(box);
+    document.body.classList.add('kv-on');
+    document.addEventListener('keydown', onKey);
+    history.pushState({ rp: 1 }, '');
+    window.addEventListener('popstate', onPop);
+    box.querySelector('.rp-no').focus();
+  }
+
   function openKid(id) {
     const it = state.items.find(x => x.id === id);
     const e = it && explainFor(it);
@@ -622,6 +789,7 @@
             ${['○', '△', '×'].map((m, i) => `<button class="btn ${['btn-o', 'btn-tri', 'btn-x'][i]} ${r === m ? 'selected' : ''}"
                data-id="${id}" data-r="${m}" aria-label="${['まる', 'さんかく', 'ばつ'][i]}">${m}</button>`).join('')}
           </div>
+          <div id="rp-${id}">${reportInner(it)}</div>
         </div>`;
     }
     html += `<div class="day-summary"><div>${K.mmdd(day.date)}（${day.weekday}）の結果</div><div class="stats" id="day-stats"></div></div><div id="books">${booksInner()}</div>`;
@@ -635,9 +803,12 @@
     bindSw($('main'));
     bindExplain($('main'));
     bindBooks();
+    bindReports($('main'));
+    document.querySelectorAll('.flip-btn').forEach(b => { b.onclick = flipNext; });
+    flipApply();
     document.querySelectorAll('.ans-img img').forEach(img => {
       img.onclick = () => img.parentElement.classList.toggle('zoom');
-      img.onerror = () => { img.parentElement.innerHTML = '<div class="placeholder">(こたえ画像を読み込めませんでした)</div>'; };
+      img.onerror = () => { img.parentElement.innerHTML = '<div class="placeholder">(答えの画像を読み込めませんでした)</div>'; };
     });
   }
 
@@ -741,6 +912,7 @@
       loadWeek(state.week, true);
     }
   });
+  window.addEventListener('pageshow', e => { if (e.persisted) refreshRead(); });
   const initialWeek = new URLSearchParams(location.search).get('week') || '';
   loadWeek(initialWeek);
   loadHistory();

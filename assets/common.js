@@ -114,6 +114,13 @@
     if (ms) toastTimer = setTimeout(() => { el.className = ''; }, ms);
   }
 
+  function pref(key, def) {
+    try { return localStorage.getItem(key) || def; } catch (e) { return def; }
+  }
+  function setPref(key, v) {
+    try { localStorage.setItem(key, v); } catch (e) { }
+  }
+
   function weekStartOf(d) {
     const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
     x.setDate(x.getDate() - ((x.getDay() + 1) % 7));
@@ -131,6 +138,6 @@
     conn: conn,
     get: (action, params, ms) => call('GET', action, params, ms),
     post: (action, params) => call('POST', action, params),
-    errorText, escapeHtml, linkTo, toast, weekStartOf, iso, mmdd,
+    errorText, escapeHtml, linkTo, toast, pref, setPref, weekStartOf, iso, mmdd,
   };
 })(window);
