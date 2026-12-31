@@ -206,3 +206,12 @@ html.pv-open, html.pv-open body { overflow: hidden; }
 .st-weak { margin: 12px 0 0; }
 #sec-units .chip input:checked + span { font-weight: 400; }
 details.more .st-grid { margin-top: 10px; }
+
+.vw-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 14px; color: var(--text-1); }
+.vw-row .seg-i span { padding: 11px 18px; font-size: 14px; }
+.vw-ex { margin-top: 10px; padding: 8px 12px; border: 1px solid #c7d2fe; border-radius: 10px; font-size: 14px; line-height: 1.7; color: var(--text-1); }
+#sec-view h2, #sec-rep h2 { font-weight: 400; }
+.rep-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.rep-list li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); font-size: 14px; color: var(--text-1); }
+.rep-list li span { flex: 1; min-width: 0; }
+.rep-list button { appearance: none; min-height: 44px; border: 0; background: none; padding: 0 4px; font-size: 13px; font-family: inherit; color: #1d4ed8; white-space: nowrap; cursor: pointer; }

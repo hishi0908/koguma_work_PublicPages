@@ -727,6 +727,8 @@
 
   function layout() {
     $('main').innerHTML = `
+      <section class="sec" id="sec-view"></section>
+      <section class="sec" id="sec-rep" hidden></section>
       <section class="sec" id="sec-week"><h2>今週</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-print"><h2>印刷</h2><p class="sub">読み込み中…</p></section>
       <section class="sec" id="sec-weeks"><h2>成長の推移</h2><p class="sub">読み込み中…</p></section>
@@ -735,16 +737,69 @@
       <section class="sec" id="sec-settings"><h2>問題の出し方</h2><p class="sub">読み込み中…</p></section>`;
   }
 
+  function renderView() {
+    const el = $('sec-view');
+    const v = K.pref('wr1', 'k') === 'h' ? 'h' : 'k';
+    const opt = (val, name) => `<label class="seg-i"><input type="radio" name="wr" value="${val}" ${v === val ? 'checked' : ''}><span>${name}</span></label>`;
+    el.innerHTML = `<h2>採点画面の表示</h2>
+      <div class="vw-row"><span>問題文</span><div class="seg" role="radiogroup" aria-label="問題文">${opt('k', '漢字')}${opt('h', 'ひらがな')}</div></div>
+      <div class="vw-ex">${v === 'k' ? '例：左の絵と同じものに○をつけてください。' : '例：ひだりのえとおなじものに○をつけてください。'}</div>
+      <p class="note">押すとすぐ変わります。このスマホだけの設定です。</p>`;
+    el.querySelectorAll('input[name="wr"]').forEach(i => {
+      i.onchange = () => {
+        K.setPref('wr1', i.value);
+        renderView();
+        const on = el.querySelector('input:checked');
+        if (on) on.focus({ preventScroll: true });
+      };
+    });
+  }
+
+  function renderReports(reports) {
+    const el = $('sec-rep');
+    if (!reports || typeof reports !== 'object') { el.hidden = true; return; }
+    const bookOf = new Map();
+    for (const b of (S.admin && S.admin.books) || []) (b.units || []).forEach((u, i) => bookOf.set(u, `冊子${b.no} ${i ? u : b.title}`));
+    const keys = Object.keys(reports).sort((a, b) => String(reports[b].at || '').localeCompare(String(reports[a].at || '')));
+    el.hidden = false;
+    el.innerHTML = `<h2>出題から除いた問題（${keys.length}問）</h2>` + (keys.length
+      ? `<ul class="rep-list">${keys.map((k, i) => {
+        const at = k.lastIndexOf('|');
+        const unit = k.slice(0, at);
+        const why = reports[k].reason;
+        return `<li><span>${esc(bookOf.get(unit) || unit)} P.${esc(k.slice(at + 1))}${why ? `（${esc(why)}）` : ''}</span><button type="button" data-i="${i}">出題に戻す</button></li>`;
+      }).join('')}</ul>`
+      : '<p class="note">採点画面で報告した問題がここに並びます。</p>');
+    el.querySelectorAll('button[data-i]').forEach(b => {
+      b.onclick = async () => {
+        b.disabled = true;
+        K.toast('保存中…');
+        try {
+          const r = await K.post('save_report', { key: keys[Number(b.dataset.i)], on: false });
+          if (!r || !r.ok) throw new Error(K.errorText(r && r.error));
+          renderReports(r.reports || {});
+          K.toast('出題に戻しました', 'ok', 1500);
+        } catch (e) {
+          b.disabled = false;
+          K.toast(`戻せませんでした（${e.message}）`, 'err', 6000);
+        }
+      };
+    });
+  }
+
   async function start() {
     if (!K.conn) return;
     document.title = '管理';
     $('back').href = K.linkTo('./');
     layout();
+    renderView();
     if (window.Prints) window.Prints.start($('sec-print'));
     const [wk, ad] = await Promise.allSettled([K.get('load_week', {}), K.get('get_admin')]);
     S.week = wk.status === 'fulfilled' ? wk.value : { ok: false, error: wk.reason && wk.reason.message };
     const adm = ad.status === 'fulfilled' ? ad.value : { ok: false, error: ad.reason && ad.reason.message };
     renderThisWeekSafe();
+    S.admin = adm.admin_data || null;
+    renderReports(adm.reports);
     if (!adm.ok || !adm.admin_data) {
       const why = !adm.ok ? K.errorText(adm.error)
         : 'まだデータがありません。毎週土曜の朝に作られます';
